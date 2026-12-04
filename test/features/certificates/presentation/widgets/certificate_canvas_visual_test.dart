@@ -4,7 +4,9 @@ import 'dart:ui' as ui;
 
 import 'package:certificate_crypto/certificate_crypto.dart';
 import 'package:certificate_studio/features/certificates/presentation/widgets/certificate_canvas_visual.dart';
+import 'package:certificate_studio/features/templates/data/services/template_image_dimensions.dart';
 import 'package:flutter/material.dart';
+import 'package:flutter/rendering.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:image/image.dart' as img;
 import 'package:zxing2/qrcode.dart';
@@ -173,6 +175,78 @@ void main() {
 
     expect(find.byType(RawImage), findsOneWidget);
     expect(tester.widget<RawImage>(find.byType(RawImage)).fit, BoxFit.contain);
+    await tester.pumpWidget(const SizedBox.shrink());
+    background.dispose();
+    codec.dispose();
+  });
+
+  testWidgets('captures the image-sized design as one edge-to-edge canvas', (
+    tester,
+  ) async {
+    final source = img.Image(width: 4, height: 2);
+    img.fill(source, color: img.ColorRgb8(21, 82, 126));
+    final backgroundBytes = img.encodePng(source);
+    final dimensions = TemplateImageDimensions.fromBytes(backgroundBytes);
+    late ui.Codec codec;
+    late ui.Image background;
+    await tester.runAsync(() async {
+      codec = await ui.instantiateImageCodec(
+        Uint8List.fromList(backgroundBytes),
+      );
+      background = (await codec.getNextFrame()).image;
+    });
+
+    final boundaryKey = GlobalKey();
+    await tester.pumpWidget(
+      MaterialApp(
+        home: Center(
+          child: RepaintBoundary(
+            key: boundaryKey,
+            child: CertificateCanvasExportView(
+              values: const {},
+              fields: const [],
+              record: const {},
+              templateBytes: backgroundBytes,
+              template: {
+                'width': dimensions.width,
+                'height': dimensions.height,
+                'dpi': 300,
+              },
+              fontFamilies: const [],
+              backgroundImage: background,
+            ),
+          ),
+        ),
+      ),
+    );
+
+    final boundary = tester.renderObject<RenderRepaintBoundary>(
+      find.byKey(boundaryKey),
+    );
+    final captured = await tester.runAsync(
+      () => boundary.toImage(pixelRatio: 1),
+    );
+    expect(captured, isNotNull);
+    final image = captured!;
+    expect(image.width, dimensions.width);
+    expect(image.height, dimensions.height);
+    final data = await tester.runAsync(
+      () => image.toByteData(format: ui.ImageByteFormat.png),
+    );
+    expect(data, isNotNull);
+    final decoded = img.decodeImage(
+      data!.buffer.asUint8List(data.offsetInBytes, data.lengthInBytes),
+    )!;
+    for (final pixel in [
+      decoded.getPixel(0, 0),
+      decoded.getPixel(decoded.width - 1, decoded.height - 1),
+    ]) {
+      expect(pixel.r, 21);
+      expect(pixel.g, 82);
+      expect(pixel.b, 126);
+    }
+
+    image.dispose();
     await tester.pumpWidget(const SizedBox.shrink());
     background.dispose();
     codec.dispose();

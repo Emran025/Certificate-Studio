@@ -11,6 +11,7 @@ import '../../../../core/database/app_database.dart';
 import '../../../../core/database/database_tables.dart';
 import '../../data/services/template_bytes.dart';
 import '../widgets/certificate_canvas_visual.dart';
+import '../../../templates/data/services/template_image_dimensions.dart';
 import '../utils/template_color_sampler.dart';
 import '../../../templates/presentation/template_file_support.dart';
 import '../../../../shared/themes/app_colors.dart';

@@ -8,6 +8,7 @@ class _TemplateDialogState extends State<_TemplateDialog> {
   final _width = TextEditingController(text: '1920');
   final _height = TextEditingController(text: '1080');
   final _dpi = TextEditingController(text: '300');
+  bool _loadingInitialDimensions = false;
   String _format = 'png';
 
   @override
@@ -21,6 +22,8 @@ class _TemplateDialogState extends State<_TemplateDialog> {
       _height.text = initial.height.toString();
       _dpi.text = initial.dpi.toString();
       _format = initial.format;
+      _loadingInitialDimensions = true;
+      _loadBackgroundDimensions(initial.filePath);
     }
   }
 
@@ -50,20 +53,22 @@ class _TemplateDialogState extends State<_TemplateDialog> {
         child: Text(context.l10n.text('Cancel')),
       ),
       FilledButton(
-        onPressed: () {
-          if (!_formKey.currentState!.validate()) return;
-          Navigator.pop(
-            context,
-            _TemplateDraft(
-              name: _name.text.trim(),
-              path: _path.text.trim(),
-              width: int.parse(_width.text),
-              height: int.parse(_height.text),
-              dpi: double.parse(_dpi.text),
-              format: _format,
-            ),
-          );
-        },
+        onPressed: _loadingInitialDimensions
+            ? null
+            : () {
+                if (!_formKey.currentState!.validate()) return;
+                Navigator.pop(
+                  context,
+                  _TemplateDraft(
+                    name: _name.text.trim(),
+                    path: _path.text.trim(),
+                    width: int.parse(_width.text),
+                    height: int.parse(_height.text),
+                    dpi: double.parse(_dpi.text),
+                    format: _format,
+                  ),
+                );
+              },
         child: Text(context.l10n.text('Save')),
       ),
     ],
@@ -114,6 +119,7 @@ class _TemplateDialogState extends State<_TemplateDialog> {
                       _width,
                       context.l10n.text('Width'),
                       number: true,
+                      readOnly: true,
                     ),
                   ),
                   const SizedBox(width: 8),
@@ -123,6 +129,7 @@ class _TemplateDialogState extends State<_TemplateDialog> {
                       _height,
                       context.l10n.text('Height'),
                       number: true,
+                      readOnly: true,
                     ),
                   ),
                 ],
@@ -177,6 +184,7 @@ class _TemplateDialogState extends State<_TemplateDialog> {
     try {
       final bytes = await file.readAsBytes();
       if (bytes.isEmpty) throw StateError('The selected image is empty.');
+      final dimensions = TemplateImageDimensions.fromBytes(bytes);
 
       final extension = file.extension?.toLowerCase();
       final format = switch (extension) {
@@ -198,12 +206,34 @@ class _TemplateDialogState extends State<_TemplateDialog> {
         _path.text = path;
         _selectedFileName = file.name;
         _format = format;
+        _width.text = dimensions.width.toString();
+        _height.text = dimensions.height.toString();
       });
     } on Object catch (error) {
       if (!mounted) return;
       ScaffoldMessenger.of(context).showSnackBar(
         SnackBar(content: Text('Could not save template background: $error')),
       );
+    }
+  }
+
+  Future<void> _loadBackgroundDimensions(String path) async {
+    try {
+      final bytes = await readTemplateBytes(path);
+      if (bytes == null || bytes.isEmpty) return;
+      final dimensions = TemplateImageDimensions.fromBytes(bytes);
+      if (!mounted || _path.text != path) return;
+      setState(() {
+        _width.text = dimensions.width.toString();
+        _height.text = dimensions.height.toString();
+      });
+    } on Object catch (error) {
+      if (!mounted) return;
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(content: Text('Could not read template background: $error')),
+      );
+    } finally {
+      if (mounted) setState(() => _loadingInitialDimensions = false);
     }
   }
 

@@ -10,6 +10,7 @@ import '../../../../core/database/database_tables.dart';
 import '../../../../core/files/certificate_artifact_store.dart';
 import '../../../../core/security/keys/institution_key_manager.dart';
 import '../../../../shared/utils/field_identifier.dart';
+import '../../../templates/data/services/template_image_dimensions.dart';
 import 'template_bytes.dart';
 import 'certificate_artifact_renderer.dart';
 import 'certificate_pdf_render_worker.dart';
@@ -126,9 +127,9 @@ class CertificateGenerationService
             where: {'id': templateId},
             columns: ['file_path', 'width', 'height', 'dpi', 'format'],
           );
-    final template = templates.isEmpty
-        ? const <String, Object?>{}
-        : templates.first;
+    final template = <String, Object?>{
+      if (templates.isNotEmpty) ...templates.first,
+    };
     final templatePath = template['file_path'] as String? ?? '';
     final templateBytes = await _cachedTemplateBytes(templatePath);
     if (templateId != null && templateBytes == null) {
@@ -136,6 +137,11 @@ class CertificateGenerationService
         'The selected certificate background is unavailable. '
         'Edit the template, choose its image again, and retry generation.',
       );
+    }
+    if (templateBytes != null) {
+      final dimensions = TemplateImageDimensions.fromBytes(templateBytes);
+      template['width'] = dimensions.width;
+      template['height'] = dimensions.height;
     }
     final projectSettings = _decodeProjectSettings(project['settings_json']);
     final mapping = _decodeMapping(projectSettings['mapping']);

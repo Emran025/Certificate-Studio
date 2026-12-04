@@ -99,6 +99,10 @@ class _CertificateDesignerScreenState extends State<CertificateDesignerScreen>
             DatabaseTables.templates,
             where: {'id': projectTemplateId},
           );
+    final templateRow = templates.firstOrNull;
+    final template = templateRow == null
+        ? null
+        : Map<String, Object?>.from(templateRow);
     final columns = <String>{};
     Map<String, dynamic> preview = {};
     for (final row in records) {
@@ -120,7 +124,7 @@ class _CertificateDesignerScreenState extends State<CertificateDesignerScreen>
       _projectFontId = projectFontId;
       _fontIdsByFamily = fontIdsByFamily;
       _fontFamiliesById = fontFamiliesById;
-      _template = templates.firstOrNull;
+      _template = template;
       _projectFontFamily =
           projectFonts.firstOrNull?['family']?.toString() ?? 'Cairo';
       _fontFamilies = {
@@ -149,6 +153,29 @@ class _CertificateDesignerScreenState extends State<CertificateDesignerScreen>
       _hasUnsavedChanges = false;
       _loading = false;
     });
+    if (template != null) _syncTemplateDimensions(template);
+  }
+
+  Future<void> _syncTemplateDimensions(Map<String, Object?> template) async {
+    try {
+      final bytes = await readTemplateBytes(
+        template['file_path']?.toString() ?? '',
+      );
+      if (bytes == null || bytes.isEmpty) return;
+      final dimensions = TemplateImageDimensions.fromBytes(bytes);
+      if (!mounted || !identical(_template, template)) return;
+      setState(() {
+        _template = {
+          ...template,
+          'width': dimensions.width,
+          'height': dimensions.height,
+        };
+      });
+    } on FormatException {
+      // Keep saved dimensions if an existing background cannot be decoded.
+    } on Object {
+      // File reads can fail after the designer has already loaded its template.
+    }
   }
 
   Future<void> _registerImportedFonts(List<Map<String, Object?>> rows) async {

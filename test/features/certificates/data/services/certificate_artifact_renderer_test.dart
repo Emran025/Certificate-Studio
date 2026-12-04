@@ -21,10 +21,20 @@ void main() {
         canvasWidth: 20,
         canvasHeight: 10,
       );
-      final decoded = img.decodeImage(Uint8List.fromList(prepared!));
+      final decoded = img.decodeImage(Uint8List.fromList(prepared!))!;
 
-      expect(decoded?.width, 60);
-      expect(decoded?.height, 30);
+      expect(decoded.width, 60);
+      expect(decoded.height, 30);
+      for (final pixel in [
+        decoded.getPixel(0, 0),
+        decoded.getPixel(decoded.width - 1, 0),
+        decoded.getPixel(0, decoded.height - 1),
+        decoded.getPixel(decoded.width - 1, decoded.height - 1),
+      ]) {
+        expect(pixel.r, 220);
+        expect(pixel.g, 180);
+        expect(pixel.b, 40);
+      }
 
       final alreadySharp = img.Image(width: 60, height: 30);
       img.fill(alreadySharp, color: img.ColorRgb8(220, 180, 40));

@@ -234,7 +234,6 @@ void main() {
     tester,
   ) async {
     final semantics = tester.ensureSemantics();
-    addTearDown(semantics.dispose);
     await _pumpDesigner(tester, equalSpacingAxis: 'horizontal');
 
     final field = _fieldWithText('Aisha');
@@ -280,6 +279,7 @@ void main() {
 
     await gesture.up();
     await tester.pumpAndSettle();
+    semantics.dispose();
   });
 
   testWidgets(
@@ -317,6 +317,8 @@ void main() {
       expect(find.byKey(const ValueKey('canvas-grid')), findsNothing);
       expect(find.byTooltip('Show grid'), findsOneWidget);
 
+      tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.resumed);
+      await tester.pumpAndSettle();
       await tester.tap(find.byKey(const ValueKey('toggle-grid')));
       await tester.pump();
       expect(find.byKey(const ValueKey('canvas-grid')), findsOneWidget);

@@ -34,7 +34,7 @@ class RecentDesignerColorStore {
     final result = _mutationQueue.then((_) => mutation());
     _mutationQueue = result.then<void>(
       (_) {},
-      onError: (Object _, StackTrace __) {},
+      onError: (Object _, StackTrace _) {},
     );
     return result;
   }

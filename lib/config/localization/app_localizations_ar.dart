@@ -456,5 +456,48 @@ const _ar = <String, String>{
   'e.g. Flutter Advanced': 'مثال: فلاتر متقدم',
   'No certificates generated yet. Import recipient data, design the layout, then generate.':
       'لم يتم إنشاء أي شهادات بعد. استورد بيانات المستلمين وصمم المخطط ثم أنشئ الشهادات.',
+  'Text color': 'لون النص',
+  'Automatic': 'تلقائي',
+  'Uses most recent color': 'يستخدم أحدث لون محفوظ',
+  'No recent colors yet — keeps current color':
+      'لا توجد ألوان محفوظة بعد — سيُبقي اللون الحالي',
+  'No recent colors yet.': 'لا توجد ألوان حديثة بعد.',
+  'Recent colors will be cleared when you apply.':
+      'سيتم مسح الألوان الأخيرة عند التطبيق.',
+  'Recent colors': 'الألوان الأخيرة',
+  'Clear recent colors': 'مسح الألوان الأخيرة',
+  'Color applied, but recent colors could not be saved.':
+      'تم تطبيق اللون، لكن تعذر حفظه ضمن الألوان الأخيرة.',
+  'Standard colors': 'ألوان أساسية',
+  'Color palette': 'لوحة الألوان',
+  'Color code (HEX)': 'رمز اللون (HEX)',
+  'More colors': 'مزيد من الألوان',
+  'Select color': 'اختيار اللون',
+  'Advanced color': 'تحرير اللون المتقدم',
+  'Use color': 'استخدام اللون',
+  'Saturation and brightness': 'التشبّع والسطوع',
+  'Saturation': 'التشبّع',
+  'Brightness': 'السطوع',
+  'Increase saturation': 'زيادة التشبّع',
+  'Decrease saturation': 'تقليل التشبّع',
+  'Increase brightness': 'زيادة السطوع',
+  'Decrease brightness': 'تقليل السطوع',
+  'degrees': 'درجة',
+  'Hue': 'درجة اللون',
+  'Original': 'الأصلي',
+  'New color': 'اللون الجديد',
+  'Red': 'الأحمر',
+  'Green': 'الأخضر',
+  'Blue': 'الأزرق',
+  'Enter a valid HEX color such as #1A2B3C.':
+      'أدخل رمز HEX صالحًا مثل ‎#1A2B3C‎.',
+  'Color channel must be a whole number from 0 to 255.':
+      'يجب أن تكون قيمة القناة عددًا صحيحًا بين 0 و255.',
+  'Pick color from design': 'التقاط لون من التصميم',
+  'Pick from design': 'التقاط من التصميم',
+  'Tap a color on the design · Esc to cancel':
+      'انقر على لون في التصميم · Esc للإلغاء',
+  'Apply': 'تطبيق',
+  'Cancel': 'إلغاء',
   'Choose file': 'اختيار ملف',
 };

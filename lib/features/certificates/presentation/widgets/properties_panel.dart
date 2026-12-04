@@ -9,7 +9,10 @@ class _PropertiesPanel extends StatelessWidget {
     required this.columns,
     required this.fontFamilies,
     required this.onChanged,
-    required this.onPickTemplateColor,
+    required this.onPickCanvasColor,
+    required this.colorPickRestoreHex,
+    required this.colorPickRestoreRequest,
+    required this.onColorPickRestored,
     required this.onDelete,
     required this.onFontSizeEditingChanged,
   });
@@ -17,7 +20,10 @@ class _PropertiesPanel extends StatelessWidget {
   final List<String> columns;
   final List<String> fontFamilies;
   final ValueChanged<_DesignerField> onChanged;
-  final Future<String?> Function() onPickTemplateColor;
+  final Future<String?> Function(String draftHex) onPickCanvasColor;
+  final String? colorPickRestoreHex;
+  final int colorPickRestoreRequest;
+  final ValueChanged<int> onColorPickRestored;
   final VoidCallback onDelete;
   final ValueChanged<bool> onFontSizeEditingChanged;
   @override
@@ -235,9 +241,13 @@ class _PropertiesPanel extends StatelessWidget {
             ),
             const SizedBox(height: AppSpacing.sm),
             _ColorInput(
+              key: const ValueKey('designer-color-input'),
               value: selected.color,
               onChanged: (color) => onChanged(selected.copyWith(color: color)),
-              onPickTemplateColor: onPickTemplateColor,
+              onPickCanvasColor: onPickCanvasColor,
+              colorPickRestoreHex: colorPickRestoreHex,
+              colorPickRestoreRequest: colorPickRestoreRequest,
+              onColorPickRestored: onColorPickRestored,
             ),
           ],
           const SizedBox(height: AppSpacing.md),
@@ -252,116 +262,312 @@ class _PropertiesPanel extends StatelessWidget {
   }
 }
 
-class _ColorInput extends StatelessWidget {
+class _ColorInput extends StatefulWidget {
   const _ColorInput({
+    super.key,
     required this.value,
     required this.onChanged,
-    required this.onPickTemplateColor,
+    required this.onPickCanvasColor,
+    required this.colorPickRestoreHex,
+    required this.colorPickRestoreRequest,
+    required this.onColorPickRestored,
   });
 
   final String value;
   final ValueChanged<String> onChanged;
-  final Future<String?> Function() onPickTemplateColor;
+  final Future<String?> Function(String draftHex) onPickCanvasColor;
+  final String? colorPickRestoreHex;
+  final int colorPickRestoreRequest;
+  final ValueChanged<int> onColorPickRestored;
 
-  Color _parse(String value) {
-    final hex = value.replaceFirst('#', '');
-    return Color(int.tryParse('FF$hex', radix: 16) ?? 0xFF20332B);
+  @override
+  State<_ColorInput> createState() => _ColorInputState();
+}
+
+class _ColorInputState extends State<_ColorInput> {
+  final _store = RecentDesignerColorStore();
+  final _anchorKey = GlobalKey();
+  late final TextEditingController _hexController;
+  List<String> _recentColors = const [];
+  List<String> _savedRecentColors = const [];
+  bool _recentColorsCleared = false;
+  String _draftHex = '#000000';
+  String? _hexError;
+  OverlayEntry? _pickerEntry;
+  bool _pickerOpen = false;
+  bool _isApplying = false;
+
+  String get _currentHex => normalizeDesignerHex(widget.value) ?? '#000000';
+  String get _automaticHex =>
+      _recentColors.isEmpty ? _currentHex : _recentColors.first;
+
+  @override
+  void initState() {
+    super.initState();
+    _draftHex = _currentHex;
+    _hexController = TextEditingController(text: _draftHex);
+    if (widget.colorPickRestoreHex != null) {
+      _scheduleColorPickRestore(
+        widget.colorPickRestoreHex!,
+        widget.colorPickRestoreRequest,
+      );
+    }
+    unawaited(_loadRecentColors());
   }
 
-  String _hex(Color color) =>
-      '#${color.toARGB32().toRadixString(16).substring(2).toUpperCase()}';
+  @override
+  void didUpdateWidget(covariant _ColorInput oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (oldWidget.value != widget.value && !_pickerOpen) {
+      _draftHex = _currentHex;
+      _replaceHexText(_draftHex);
+      _hexError = null;
+    }
+    if (oldWidget.colorPickRestoreRequest != widget.colorPickRestoreRequest &&
+        widget.colorPickRestoreHex != null) {
+      _scheduleColorPickRestore(
+        widget.colorPickRestoreHex!,
+        widget.colorPickRestoreRequest,
+      );
+    }
+  }
 
-  Future<void> _openPicker(BuildContext context) async {
-    final controller = TextEditingController(text: value);
-    final palette = [
-      Colors.black,
-      Colors.white,
-      const Color(0xFF20332B),
-      Colors.red,
-      Colors.orange,
-      Colors.amber,
-      Colors.green,
-      Colors.teal,
-      Colors.blue,
-      Colors.indigo,
-      Colors.purple,
-      Colors.pink,
-      Colors.brown,
-      Colors.grey,
-    ];
-    await showDialog<void>(
-      context: context,
-      builder: (dialogContext) => AppDialog(
-        title: Text(context.l10n.text('Text color')),
-        icon: Icons.palette_outlined,
-        actions: [
-          TextButton(
-            onPressed: () => Navigator.pop(dialogContext),
-            child: Text(context.l10n.text('Close')),
+  @override
+  void dispose() {
+    _removePickerEntry();
+    _hexController.dispose();
+    super.dispose();
+  }
+
+  Future<void> _loadRecentColors() async {
+    List<String> colors;
+    try {
+      colors = await _store.read();
+    } catch (_) {
+      colors = const [];
+    }
+    if (!mounted) return;
+    setState(() {
+      _savedRecentColors = colors;
+      if (!_recentColorsCleared) _recentColors = colors;
+    });
+    _refreshPickerEntry();
+  }
+
+  void _replaceHexText(String value) {
+    if (_hexController.text == value) return;
+    _hexController.value = TextEditingValue(
+      text: value,
+      selection: TextSelection.collapsed(offset: value.length),
+    );
+  }
+
+  void _setDraft(String value) {
+    final normalized = normalizeDesignerHex(value);
+    if (normalized == null) return;
+    setState(() {
+      _draftHex = normalized;
+      _hexError = null;
+      _replaceHexText(normalized);
+    });
+    _refreshPickerEntry();
+  }
+
+  void _handleHexChanged(String value) {
+    final normalized = normalizeDesignerHex(value);
+    setState(() {
+      if (normalized == null) {
+        _hexError = 'Enter a valid HEX color such as #1A2B3C.';
+      } else {
+        _draftHex = normalized;
+        _hexError = null;
+      }
+    });
+    _refreshPickerEntry();
+  }
+
+  void _showPicker({bool resetDraft = true}) {
+    if (_pickerOpen || _isApplying) return;
+    final anchorContext = _anchorKey.currentContext;
+    final overlay = Overlay.of(context, rootOverlay: true);
+    final anchorObject = anchorContext?.findRenderObject();
+    final overlayObject = overlay.context.findRenderObject();
+    if (anchorObject is! RenderBox || overlayObject is! RenderBox) return;
+
+    if (resetDraft) {
+      _draftHex = _currentHex;
+      _hexError = null;
+      _replaceHexText(_draftHex);
+    }
+    _pickerOpen = true;
+    _pickerEntry = OverlayEntry(
+      builder: (overlayContext) {
+        final media = MediaQuery.of(overlayContext);
+        final screen = overlayObject.size;
+        final viewport = Size(
+          screen.width,
+          math.max(1.0, screen.height - media.viewInsets.bottom),
+        );
+        final anchor =
+            anchorObject.localToGlobal(Offset.zero, ancestor: overlayObject) &
+            anchorObject.size;
+        final pickerSize = _designerColorPickerSize(viewport);
+        final width = pickerSize.width;
+        final maxHeight = pickerSize.height;
+        var left = anchor.left;
+        if (left + width > viewport.width - 12) left = anchor.right - width;
+        left = left.clamp(12.0, math.max(12.0, viewport.width - width - 12));
+        var top = anchor.bottom + 8;
+        if (top + maxHeight > viewport.height - 12) {
+          top = anchor.top - maxHeight - 8;
+        }
+        top = top.clamp(12.0, math.max(12.0, viewport.height - maxHeight - 12));
+
+        return Focus(
+          autofocus: true,
+          onKeyEvent: (_, event) {
+            if (event is KeyDownEvent &&
+                event.logicalKey == LogicalKeyboardKey.escape) {
+              _cancelPicker();
+              return KeyEventResult.handled;
+            }
+            return KeyEventResult.ignored;
+          },
+          child: Stack(
+            children: [
+              Positioned.fill(
+                child: GestureDetector(
+                  behavior: HitTestBehavior.opaque,
+                  onTap: _cancelPicker,
+                  child: const ColoredBox(color: Colors.transparent),
+                ),
+              ),
+              Positioned(
+                left: left,
+                top: top,
+                width: width,
+                child: DesignerColorPickerPanel(
+                  draftHex: _draftHex,
+                  automaticHex: _automaticHex,
+                  automaticUsesFallback: _recentColors.isEmpty,
+                  recentColors: _recentColors,
+                  recentColorsCleared: _recentColorsCleared,
+                  hexController: _hexController,
+                  hexError: _hexError,
+                  viewportSize: viewport,
+                  canApply:
+                      !_isApplying &&
+                      _hexError == null &&
+                      normalizeDesignerHex(_hexController.text) != null,
+                  onAutomatic: () => _setDraft(_automaticHex),
+                  onSelectColor: _setDraft,
+                  onHexChanged: _handleHexChanged,
+                  onClearRecent: _clearRecentColors,
+                  onMoreColors: _openAdvancedPicker,
+                  onPickFromCanvas: _beginCanvasColorPick,
+                  onApply: _applyDraft,
+                  onCancel: _cancelPicker,
+                ),
+              ),
+            ],
           ),
-        ],
-        child: StatefulBuilder(
-          builder: (context, setState) => SizedBox(
-            width: 320,
-            child: Column(
-              mainAxisSize: MainAxisSize.min,
-              children: [
-                TextFormField(
-                  controller: controller,
-                  decoration: InputDecoration(
-                    labelText: context.l10n.text('Color (#RRGGBB)'),
-                    prefixIcon: Container(
-                      margin: const EdgeInsets.all(AppSpacing.sm),
-                      decoration: BoxDecoration(
-                        color: _parse(controller.text),
-                        shape: BoxShape.circle,
-                      ),
-                    ),
-                  ),
-                  onChanged: (text) {
-                    if (RegExp(r'^#[0-9a-fA-F]{6}$').hasMatch(text)) {
-                      onChanged(text.toUpperCase());
-                      setState(() {});
-                    }
-                  },
-                ),
-                const SizedBox(height: AppSpacing.md),
-                Wrap(
-                  spacing: AppSpacing.sm,
-                  runSpacing: AppSpacing.sm,
-                  children: [
-                    for (final color in palette)
-                      InkWell(
-                        onTap: () {
-                          final hex = _hex(color);
-                          controller.text = hex;
-                          onChanged(hex);
-                          Navigator.pop(dialogContext);
-                        },
-                        borderRadius: BorderRadius.circular(20),
-                        child: Container(
-                          width: 32,
-                          height: 32,
-                          decoration: BoxDecoration(
-                            color: color,
-                            shape: BoxShape.circle,
-                            border: Border.all(
-                              color: color.computeLuminance() > .7
-                                  ? Colors.black26
-                                  : Colors.transparent,
-                            ),
-                          ),
-                        ),
-                      ),
-                  ],
-                ),
-              ],
+        );
+      },
+    );
+    overlay.insert(_pickerEntry!);
+  }
+
+  void _refreshPickerEntry() => _pickerEntry?.markNeedsBuild();
+
+  void _removePickerEntry() {
+    final entry = _pickerEntry;
+    _pickerEntry = null;
+    _pickerOpen = false;
+    entry?.remove();
+    entry?.dispose();
+  }
+
+  void _cancelPicker() {
+    if (_recentColorsCleared) {
+      setState(() {
+        _recentColors = _savedRecentColors;
+        _recentColorsCleared = false;
+      });
+    }
+    _removePickerEntry();
+  }
+
+  void _clearRecentColors() {
+    setState(() {
+      _recentColors = const [];
+      _recentColorsCleared = true;
+    });
+    _refreshPickerEntry();
+  }
+
+  Future<void> _openAdvancedPicker() async {
+    final selected = await showDialog<String>(
+      context: context,
+      builder: (context) => AdvancedDesignerColorDialog(initialHex: _draftHex),
+    );
+    if (selected != null && mounted) _setDraft(selected);
+  }
+
+  Future<void> _beginCanvasColorPick() async {
+    if (_isApplying) return;
+    final previousDraft = _draftHex;
+    final restoreRequest = widget.colorPickRestoreRequest;
+    _removePickerEntry();
+    final selected = await widget.onPickCanvasColor(previousDraft);
+    if (!mounted) return;
+    if (widget.colorPickRestoreRequest != restoreRequest) return;
+    if (selected != null) _setDraft(selected);
+    _showPicker(resetDraft: false);
+    if (selected == null) _setDraft(previousDraft);
+  }
+
+  void _scheduleColorPickRestore(String color, int request) {
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (!mounted) return;
+      final normalized = normalizeDesignerHex(color);
+      if (normalized == null) return;
+      _setDraft(normalized);
+      _showPicker(resetDraft: false);
+      widget.onColorPickRestored(request);
+    });
+  }
+
+  Future<void> _applyDraft() async {
+    if (_isApplying) return;
+    final value = normalizeDesignerHex(_hexController.text);
+    if (value == null || _hexError != null) return;
+    setState(() => _isApplying = true);
+    widget.onChanged(value);
+    _removePickerEntry();
+    List<String>? colors;
+    try {
+      colors = await _store.add(value, clearPrevious: _recentColorsCleared);
+    } catch (_) {
+      // Applying the color should not fail because local history could not save.
+    }
+    if (!mounted) return;
+    setState(() {
+      if (colors != null) _savedRecentColors = colors;
+      _recentColors = colors ?? _savedRecentColors;
+      _recentColorsCleared = false;
+      _isApplying = false;
+    });
+    if (colors == null) {
+      ScaffoldMessenger.maybeOf(context)?.showSnackBar(
+        SnackBar(
+          content: Text(
+            context.l10n.text(
+              'Color applied, but recent colors could not be saved.',
             ),
           ),
         ),
-      ),
-    );
-    controller.dispose();
+      );
+    }
   }
 
   @override
@@ -369,8 +575,9 @@ class _ColorInput extends StatelessWidget {
     children: [
       Expanded(
         child: InkWell(
-          onTap: () => _openPicker(context),
-          borderRadius: BorderRadius.circular(4),
+          key: _anchorKey,
+          onTap: _isApplying ? null : _showPicker,
+          borderRadius: BorderRadius.circular(AppRadius.input),
           child: InputDecorator(
             decoration: InputDecoration(
               labelText: context.l10n.text('Text color'),
@@ -382,166 +589,25 @@ class _ColorInput extends StatelessWidget {
                   width: 22,
                   height: 22,
                   decoration: BoxDecoration(
-                    color: _parse(value),
+                    color: _colorFromHex(_currentHex),
                     shape: BoxShape.circle,
-                    border: Border.all(color: Colors.black26),
+                    border: Border.all(color: context.themeBorder),
                   ),
                 ),
                 const SizedBox(width: AppSpacing.sm),
-                Text(value.toUpperCase()),
+                Text(_currentHex),
               ],
             ),
           ),
         ),
       ),
       IconButton(
-        tooltip: context.l10n.text('Pick color from template image'),
-        onPressed: () async {
-          final color = await onPickTemplateColor();
-          if (color != null) onChanged(color);
-        },
+        tooltip: context.l10n.text('Pick color from design'),
+        onPressed: _isApplying ? null : _beginCanvasColorPick,
         icon: const Icon(Icons.colorize),
       ),
     ],
   );
-}
-
-class _TemplateColorPickerDialog extends StatefulWidget {
-  const _TemplateColorPickerDialog({
-    required this.imageBytes,
-    required this.decodedImage,
-  });
-
-  final Uint8List imageBytes;
-  final image.Image decodedImage;
-
-  @override
-  State<_TemplateColorPickerDialog> createState() =>
-      _TemplateColorPickerDialogState();
-}
-
-class _TemplateColorPickerDialogState
-    extends State<_TemplateColorPickerDialog> {
-  String? _selectedHex;
-
-  Color _parse(String hex) =>
-      Color(int.parse('FF${hex.replaceFirst('#', '')}', radix: 16));
-
-  @override
-  Widget build(BuildContext context) {
-    final screenSize = MediaQuery.sizeOf(context);
-    final width = math
-        .min(680.0, screenSize.width - 64)
-        .clamp(240.0, 680.0)
-        .toDouble();
-    final imageHeight = math
-        .min(420.0, screenSize.height - 280)
-        .clamp(180.0, 420.0)
-        .toDouble();
-    return AppDialog(
-      title: Text(context.l10n.text('Pick color from template image')),
-      icon: Icons.colorize,
-      width: width,
-      actions: [
-        TextButton(
-          onPressed: () => Navigator.of(context).pop(),
-          child: Text(context.l10n.text('Cancel')),
-        ),
-        FilledButton(
-          onPressed: _selectedHex == null
-              ? null
-              : () => Navigator.of(context).pop(_selectedHex),
-          child: Text(context.l10n.text('Use selected color')),
-        ),
-      ],
-      child: SizedBox(
-        width: width,
-        child: Column(
-          mainAxisSize: MainAxisSize.min,
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: [
-            Text(
-              context.l10n.text(
-                'Choose a point in the template to sample its color.',
-              ),
-            ),
-            const SizedBox(height: AppSpacing.sm),
-            SizedBox(
-              height: imageHeight,
-              child: LayoutBuilder(
-                builder: (context, constraints) {
-                  final canvasSize = Size(
-                    constraints.maxWidth,
-                    constraints.maxHeight,
-                  );
-                  final sourceSize = Size(
-                    widget.decodedImage.width.toDouble(),
-                    widget.decodedImage.height.toDouble(),
-                  );
-                  final fitted = applyBoxFit(
-                    BoxFit.contain,
-                    sourceSize,
-                    canvasSize,
-                  );
-                  final imageRect = Alignment.center.inscribe(
-                    fitted.destination,
-                    Offset.zero & canvasSize,
-                  );
-                  return GestureDetector(
-                    behavior: HitTestBehavior.opaque,
-                    onTapUp: (details) {
-                      final point = details.localPosition;
-                      if (!imageRect.contains(point)) return;
-                      final x = (point.dx - imageRect.left) / imageRect.width;
-                      final y = (point.dy - imageRect.top) / imageRect.height;
-                      setState(() {
-                        _selectedHex = templatePixelHexColor(
-                          widget.decodedImage,
-                          x,
-                          y,
-                        );
-                      });
-                    },
-                    child: Stack(
-                      clipBehavior: Clip.hardEdge,
-                      children: [
-                        Positioned.fromRect(
-                          rect: imageRect,
-                          child: Image.memory(
-                            widget.imageBytes,
-                            fit: BoxFit.fill,
-                            filterQuality: FilterQuality.none,
-                          ),
-                        ),
-                      ],
-                    ),
-                  );
-                },
-              ),
-            ),
-            if (_selectedHex != null) ...[
-              const SizedBox(height: AppSpacing.sm),
-              Row(
-                children: [
-                  Container(
-                    width: 24,
-                    height: 24,
-                    decoration: BoxDecoration(
-                      color: _parse(_selectedHex!),
-                      border: Border.all(color: Colors.black26),
-                      shape: BoxShape.circle,
-                    ),
-                  ),
-                  const SizedBox(width: AppSpacing.sm),
-                  Text(_selectedHex!),
-                ],
-              ),
-            ],
-          ],
-        ),
-      ),
-    );
-  }
 }
 
 class _NumberInput extends StatefulWidget {

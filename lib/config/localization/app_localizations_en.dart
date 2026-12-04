@@ -390,5 +390,48 @@ const _en = <String, String>{
   'e.g. Flutter Advanced': 'e.g. Flutter Advanced',
   'No certificates generated yet. Import recipient data, design the layout, then generate.':
       'No certificates generated yet. Import recipient data, design the layout, then generate.',
+  'Text color': 'Text color',
+  'Automatic': 'Automatic',
+  'Uses most recent color': 'Uses most recent color',
+  'No recent colors yet — keeps current color':
+      'No recent colors yet — keeps current color',
+  'No recent colors yet.': 'No recent colors yet.',
+  'Recent colors will be cleared when you apply.':
+      'Recent colors will be cleared when you apply.',
+  'Recent colors': 'Recent colors',
+  'Clear recent colors': 'Clear recent colors',
+  'Color applied, but recent colors could not be saved.':
+      'Color applied, but recent colors could not be saved.',
+  'Standard colors': 'Standard colors',
+  'Color palette': 'Color palette',
+  'Color code (HEX)': 'Color code (HEX)',
+  'More colors': 'More colors',
+  'Select color': 'Select color',
+  'Advanced color': 'Advanced color',
+  'Use color': 'Use color',
+  'Saturation and brightness': 'Saturation and brightness',
+  'Saturation': 'Saturation',
+  'Brightness': 'Brightness',
+  'Increase saturation': 'Increase saturation',
+  'Decrease saturation': 'Decrease saturation',
+  'Increase brightness': 'Increase brightness',
+  'Decrease brightness': 'Decrease brightness',
+  'degrees': 'degrees',
+  'Hue': 'Hue',
+  'Original': 'Original',
+  'New color': 'New color',
+  'Red': 'Red',
+  'Green': 'Green',
+  'Blue': 'Blue',
+  'Enter a valid HEX color such as #1A2B3C.':
+      'Enter a valid HEX color such as #1A2B3C.',
+  'Color channel must be a whole number from 0 to 255.':
+      'Color channel must be a whole number from 0 to 255.',
+  'Pick color from design': 'Pick color from design',
+  'Pick from design': 'Pick from design',
+  'Tap a color on the design · Esc to cancel':
+      'Tap a color on the design · Esc to cancel',
+  'Apply': 'Apply',
+  'Cancel': 'Cancel',
   'Choose file': 'Choose file',
 };

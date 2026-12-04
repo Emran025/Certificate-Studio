@@ -19,6 +19,16 @@ class _CertificateDesignerScreenState extends State<CertificateDesignerScreen>
   bool _snapAxisX = false;
   bool _snapAxisY = false;
   bool _gridEnabled = true;
+  bool _isPickingCanvasColor = false;
+  Completer<String?>? _canvasColorPickCompleter;
+  final GlobalKey<ScaffoldState> _scaffoldKey = GlobalKey<ScaffoldState>();
+  final GlobalKey _propertiesDrawerKey = GlobalKey();
+  final FocusNode _canvasColorPickFocusNode = FocusNode(
+    debugLabel: 'Canvas color picker',
+  );
+  String? _colorPickRestoreHex;
+  int _colorPickRestoreRequest = 0;
+  final GlobalKey _canvasSamplingBoundaryKey = GlobalKey();
   List<_SpacingMeasurement> _spacingMeasurements = const [];
   final TransformationController _canvasTransformationController =
       TransformationController();
@@ -49,7 +59,12 @@ class _CertificateDesignerScreenState extends State<CertificateDesignerScreen>
   @override
   void dispose() {
     WidgetsBinding.instance.removeObserver(this);
+    final pickerCompleter = _canvasColorPickCompleter;
+    if (pickerCompleter != null && !pickerCompleter.isCompleted) {
+      pickerCompleter.complete(null);
+    }
     _canvasTransformationController.dispose();
+    _canvasColorPickFocusNode.dispose();
     super.dispose();
   }
 
@@ -531,40 +546,99 @@ class _CertificateDesignerScreenState extends State<CertificateDesignerScreen>
     if (editing) _fontSizeUndoCaptured = false;
   }
 
-  Future<String?> _pickTemplateColor() async {
-    final bytes = await readTemplateBytes(_templatePath);
+  Future<String?> _pickCanvasColor() {
+    final activeCompleter = _canvasColorPickCompleter;
+    if (activeCompleter != null && !activeCompleter.isCompleted) {
+      return activeCompleter.future;
+    }
+    final completer = Completer<String?>();
+    setState(() {
+      _isPickingCanvasColor = true;
+      _canvasColorPickCompleter = completer;
+    });
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (mounted && _isPickingCanvasColor) {
+        _canvasColorPickFocusNode.requestFocus();
+      }
+    });
+    return completer.future;
+  }
+
+  Future<void> _pickColorAtCanvasPosition(Offset position) async {
+    final boundaryContext = _canvasSamplingBoundaryKey.currentContext;
+    final renderObject = boundaryContext?.findRenderObject();
+    if (renderObject is! RenderRepaintBoundary) {
+      _finishCanvasColorPick(null);
+      return;
+    }
+    final sampler = widget.colorSampler ?? sampleDesignerColor;
+    _finishCanvasColorPick(await sampler(renderObject, position));
+  }
+
+  void _finishCanvasColorPick(String? color) {
+    final completer = _canvasColorPickCompleter;
+    if (completer == null || completer.isCompleted) return;
+    _canvasColorPickFocusNode.unfocus();
+    setState(() {
+      _isPickingCanvasColor = false;
+      _canvasColorPickCompleter = null;
+    });
+    completer.complete(color);
+  }
+
+  void _cancelCanvasColorPick() => _finishCanvasColorPick(null);
+
+  Future<String?> _pickCanvasColorFromProperties(String draftHex) async {
+    final scaffold = _scaffoldKey.currentState;
+    final restorePropertiesDrawer = scaffold?.isEndDrawerOpen ?? false;
+    if (!restorePropertiesDrawer) return _pickCanvasColor();
+
+    scaffold!.closeEndDrawer();
+    await _waitForPropertiesDrawerSettle();
     if (!mounted) return null;
-    if (bytes == null || bytes.isEmpty) {
-      ScaffoldMessenger.of(context).showSnackBar(
-        SnackBar(
-          content: Text(
-            context.l10n.text(
-              'Unable to load template image for color picking.',
-            ),
-          ),
-        ),
-      );
-      return null;
+
+    final selected = await _pickCanvasColor();
+    if (!mounted) return selected;
+
+    scaffold.openEndDrawer();
+    await _waitForPropertiesDrawerSettle();
+    if (!mounted) return selected;
+    setState(() {
+      _colorPickRestoreHex = selected ?? draftHex;
+      _colorPickRestoreRequest++;
+    });
+    return selected;
+  }
+
+  Future<void> _waitForPropertiesDrawerSettle() async {
+    Offset? previousPosition;
+    var observedMovement = false;
+    var stableFrames = 0;
+    for (var frame = 0; frame < 90; frame++) {
+      await WidgetsBinding.instance.endOfFrame;
+      if (!mounted) return;
+      final renderObject = _propertiesDrawerKey.currentContext
+          ?.findRenderObject();
+      if (renderObject is! RenderBox || !renderObject.hasSize) return;
+      final position = renderObject.localToGlobal(Offset.zero);
+      if (previousPosition != null) {
+        if ((position - previousPosition).distance > .5) {
+          observedMovement = true;
+          stableFrames = 0;
+        } else if (observedMovement) {
+          stableFrames++;
+        }
+      }
+      if (observedMovement && stableFrames >= 3) return;
+      previousPosition = position;
     }
-    final imageBytes = Uint8List.fromList(bytes);
-    final decoded = image.decodeImage(imageBytes);
-    if (decoded == null) {
-      ScaffoldMessenger.of(context).showSnackBar(
-        SnackBar(
-          content: Text(
-            context.l10n.text('The template image could not be decoded.'),
-          ),
-        ),
-      );
-      return null;
+  }
+
+  void _acknowledgeColorPickRestore(int request) {
+    if (request != _colorPickRestoreRequest || _colorPickRestoreHex == null) {
+      return;
     }
-    return showDialog<String>(
-      context: context,
-      builder: (_) => _TemplateColorPickerDialog(
-        imageBytes: imageBytes,
-        decodedImage: decoded,
-      ),
-    );
+    setState(() => _colorPickRestoreHex = null);
   }
 
   void _updateFields(List<_DesignerField> next) {
@@ -638,7 +712,10 @@ class _CertificateDesignerScreenState extends State<CertificateDesignerScreen>
       columns: _columns,
       fontFamilies: _fontFamilies,
       onChanged: _replaceField,
-      onPickTemplateColor: _pickTemplateColor,
+      onPickCanvasColor: _pickCanvasColorFromProperties,
+      colorPickRestoreHex: _colorPickRestoreHex,
+      colorPickRestoreRequest: _colorPickRestoreRequest,
+      onColorPickRestored: _acknowledgeColorPickRestore,
       onDelete: _deleteSelected,
       onFontSizeEditingChanged: _setFontSizeEditing,
     );
@@ -655,6 +732,9 @@ class _CertificateDesignerScreenState extends State<CertificateDesignerScreen>
             canvasHeight: _canvasHeight,
             zoom: _zoom,
             gridEnabled: _gridEnabled,
+            samplingBoundaryKey: _canvasSamplingBoundaryKey,
+            colorPicking: _isPickingCanvasColor,
+            colorPickFocusNode: _canvasColorPickFocusNode,
             transformationController: _canvasTransformationController,
             alignmentGuideCenter: _alignmentGuideCenter,
             alignmentGuidesSnapped: _isFieldSnapped,
@@ -666,6 +746,8 @@ class _CertificateDesignerScreenState extends State<CertificateDesignerScreen>
             onDragStart: _startFieldDrag,
             onDragEnd: _endFieldDrag,
             onResize: _resizeField,
+            onPickColorAt: _pickColorAtCanvasPosition,
+            onCancelColorPick: _cancelCanvasColorPick,
           );
     return PopScope(
       canPop: false,
@@ -712,6 +794,7 @@ class _CertificateDesignerScreenState extends State<CertificateDesignerScreen>
           child: Focus(
             autofocus: true,
             child: Scaffold(
+              key: _scaffoldKey,
               drawer: usePanelDrawers
                   ? Drawer(
                       width: math.min(320, screenWidth * .86),
@@ -720,6 +803,7 @@ class _CertificateDesignerScreenState extends State<CertificateDesignerScreen>
                   : null,
               endDrawer: usePanelDrawers
                   ? Drawer(
+                      key: _propertiesDrawerKey,
                       width: math.min(360, screenWidth * .9),
                       child: SafeArea(child: propertiesPanel),
                     )

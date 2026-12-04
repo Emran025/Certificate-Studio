@@ -7,12 +7,14 @@ class CertificateDesignerScreen extends StatefulWidget {
     required this.projectId,
     required this.projectName,
     this.fieldRenderer = const FlutterCertificateCanvasFieldRenderer(),
+    this.colorSampler,
   });
 
   final AppDatabase database;
   final String projectId;
   final String projectName;
   final CertificateCanvasFieldRenderer fieldRenderer;
+  final DesignerCanvasColorSampler? colorSampler;
 
   @override
   State<CertificateDesignerScreen> createState() =>

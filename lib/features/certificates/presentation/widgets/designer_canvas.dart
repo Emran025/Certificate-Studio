@@ -10,6 +10,9 @@ class _Canvas extends StatelessWidget {
     required this.canvasHeight,
     required this.zoom,
     required this.gridEnabled,
+    required this.samplingBoundaryKey,
+    required this.colorPicking,
+    required this.colorPickFocusNode,
     required this.transformationController,
     required this.alignmentGuideCenter,
     required this.alignmentGuidesSnapped,
@@ -20,6 +23,8 @@ class _Canvas extends StatelessWidget {
     required this.onDragStart,
     required this.onDragEnd,
     required this.onResize,
+    required this.onPickColorAt,
+    required this.onCancelColorPick,
     this.fieldRenderer = const FlutterCertificateCanvasFieldRenderer(),
   });
   final List<_DesignerField> fields;
@@ -30,6 +35,9 @@ class _Canvas extends StatelessWidget {
   final double canvasHeight;
   final double zoom;
   final bool gridEnabled;
+  final GlobalKey samplingBoundaryKey;
+  final bool colorPicking;
+  final FocusNode colorPickFocusNode;
   final TransformationController transformationController;
   final Offset? alignmentGuideCenter;
   final bool alignmentGuidesSnapped;
@@ -39,6 +47,8 @@ class _Canvas extends StatelessWidget {
   final void Function(String, Offset) onMove;
   final ValueChanged<String> onDragStart;
   final VoidCallback onDragEnd;
+  final ValueChanged<Offset> onPickColorAt;
+  final VoidCallback onCancelColorPick;
   final void Function(
     String,
     Offset, {
@@ -51,6 +61,8 @@ class _Canvas extends StatelessWidget {
   @override
   Widget build(BuildContext context) => InteractiveViewer(
     transformationController: transformationController,
+    panEnabled: !colorPicking,
+    scaleEnabled: !colorPicking,
     constrained: false,
     minScale: .4,
     maxScale: 2.2,
@@ -64,52 +76,70 @@ class _Canvas extends StatelessWidget {
         child: Stack(
           children: [
             Positioned.fill(
-              child: templateFileExists(templatePath)
-                  ? templateCanvasPreview(templatePath)
-                  : Container(
-                      color: Colors.white,
-                      child: Center(
-                        child: Text(
-                          context.l10n.text('Template image unavailable'),
+              child: RepaintBoundary(
+                key: samplingBoundaryKey,
+                child: ColoredBox(
+                  color: Colors.white,
+                  child: Stack(
+                    children: [
+                      Positioned.fill(
+                        child: templateFileExists(templatePath)
+                            ? templateCanvasPreview(templatePath)
+                            : Container(
+                                color: Colors.white,
+                                child: Center(
+                                  child: Text(
+                                    context.l10n.text(
+                                      'Template image unavailable',
+                                    ),
+                                  ),
+                                ),
+                              ),
+                      ),
+                      AnimatedBuilder(
+                        animation: transformationController,
+                        builder: (context, _) => _CanvasGridOverlay(
+                          visible: gridEnabled && !colorPicking,
+                          color: context.themePrimary,
+                          effectiveZoom:
+                              zoom *
+                              transformationController.value
+                                  .getMaxScaleOnAxis(),
                         ),
                       ),
-                    ),
-            ),
-            AnimatedBuilder(
-              animation: transformationController,
-              builder: (context, _) => _CanvasGridOverlay(
-                visible: gridEnabled,
-                color: context.themePrimary,
-                effectiveZoom:
-                    zoom * transformationController.value.getMaxScaleOnAxis(),
-              ),
-            ),
-            for (final field in fields)
-              _CanvasField(
-                field: field,
-                selected: field.id == selectedId,
-                snapHighlighted:
-                    field.id == selectedId && alignmentGuidesSnapped,
-                previewText: field.qr
-                    ? 'QR'
-                    : certificateCanvasText(
-                        values: previewData,
-                        source: field.source,
-                        staticText: field.text,
-                      ),
-                fontFamilies: fontFamilies,
-                fieldRenderer: fieldRenderer,
-                onSelect: () => onSelect(field.id),
-                onMove: (delta) => onMove(field.id, delta),
-                onDragStart: () => onDragStart(field.id),
-                onDragEnd: onDragEnd,
-                onResize: (delta, fromLeft, fromTop) => onResize(
-                  field.id,
-                  delta,
-                  fromLeft: fromLeft,
-                  fromTop: fromTop,
+                      for (final field in fields)
+                        _CanvasField(
+                          field: field,
+                          selected: !colorPicking && field.id == selectedId,
+                          snapHighlighted:
+                              !colorPicking &&
+                              field.id == selectedId &&
+                              alignmentGuidesSnapped,
+                          previewText: field.qr
+                              ? 'QR'
+                              : certificateCanvasText(
+                                  values: previewData,
+                                  source: field.source,
+                                  staticText: field.text,
+                                ),
+                          fontFamilies: fontFamilies,
+                          fieldRenderer: fieldRenderer,
+                          onSelect: () => onSelect(field.id),
+                          onMove: (delta) => onMove(field.id, delta),
+                          onDragStart: () => onDragStart(field.id),
+                          onDragEnd: onDragEnd,
+                          onResize: (delta, fromLeft, fromTop) => onResize(
+                            field.id,
+                            delta,
+                            fromLeft: fromLeft,
+                            fromTop: fromTop,
+                          ),
+                        ),
+                    ],
+                  ),
                 ),
               ),
+            ),
             if (spacingMeasurements.isNotEmpty)
               AnimatedBuilder(
                 animation: transformationController,
@@ -147,6 +177,79 @@ class _Canvas extends StatelessWidget {
                             : context.themePrimary,
                         snapped: alignmentGuidesSnapped,
                       ),
+                    ),
+                  ),
+                ),
+              ),
+            if (colorPicking)
+              Positioned.fill(
+                child: Focus(
+                  focusNode: colorPickFocusNode,
+                  autofocus: true,
+                  onKeyEvent: (_, event) {
+                    if (event is KeyDownEvent &&
+                        event.logicalKey == LogicalKeyboardKey.escape) {
+                      onCancelColorPick();
+                      return KeyEventResult.handled;
+                    }
+                    return KeyEventResult.ignored;
+                  },
+                  child: MouseRegion(
+                    cursor: SystemMouseCursors.precise,
+                    child: Stack(
+                      children: [
+                        Positioned.fill(
+                          child: GestureDetector(
+                            key: const ValueKey('canvas-color-pick-hit-area'),
+                            behavior: HitTestBehavior.opaque,
+                            onTapUp: (details) =>
+                                onPickColorAt(details.localPosition),
+                            child: const ColoredBox(color: Colors.transparent),
+                          ),
+                        ),
+                        Positioned(
+                          top: 8,
+                          left: 8,
+                          right: 8,
+                          child: Center(
+                            child: Material(
+                              elevation: 6,
+                              color: context.themeSurface,
+                              borderRadius: BorderRadius.circular(
+                                AppRadius.pill,
+                              ),
+                              child: Padding(
+                                padding: const EdgeInsetsDirectional.only(
+                                  start: AppSpacing.md,
+                                  end: AppSpacing.xs,
+                                  top: AppSpacing.xs,
+                                  bottom: AppSpacing.xs,
+                                ),
+                                child: Row(
+                                  mainAxisSize: MainAxisSize.min,
+                                  children: [
+                                    Icon(
+                                      Icons.colorize,
+                                      size: 18,
+                                      color: context.themePrimary,
+                                    ),
+                                    const SizedBox(width: AppSpacing.xs),
+                                    Text(
+                                      context.l10n.text(
+                                        'Tap a color on the design · Esc to cancel',
+                                      ),
+                                    ),
+                                    TextButton(
+                                      onPressed: onCancelColorPick,
+                                      child: Text(context.l10n.text('Cancel')),
+                                    ),
+                                  ],
+                                ),
+                              ),
+                            ),
+                          ),
+                        ),
+                      ],
                     ),
                   ),
                 ),

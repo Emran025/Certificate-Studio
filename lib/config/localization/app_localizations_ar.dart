@@ -345,6 +345,11 @@ const _ar = <String, String>{
   'Width': 'العرض',
   'Zoom in': 'تكبير',
   'Zoom out': 'تصغير',
+  'Show grid': 'إظهار الشبكة',
+  'Hide grid': 'إخفاء الشبكة',
+  'Field snapped to alignment guides': 'تمت محاذاة الحقل مع أدلة المحاذاة',
+  'Alignment guides visible': 'أدلة المحاذاة ظاهرة',
+  'Equal spacing guides: {distances}': 'أدلة تساوي المسافات: {distances}',
   'Add a field from imported data to start designing.':
       'أضف حقلًا من البيانات المستوردة لبدء التصميم.',
   'Add data field': 'إضافة حقل بيانات',

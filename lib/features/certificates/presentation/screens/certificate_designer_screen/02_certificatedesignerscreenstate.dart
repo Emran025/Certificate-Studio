@@ -14,6 +14,14 @@ class _CertificateDesignerScreenState extends State<CertificateDesignerScreen>
   bool _isPopping = false;
   bool _fontSizeEditing = false;
   bool _fontSizeUndoCaptured = false;
+  Offset? _alignmentGuideCenter;
+  bool _isFieldSnapped = false;
+  bool _snapAxisX = false;
+  bool _snapAxisY = false;
+  bool _gridEnabled = true;
+  List<_SpacingMeasurement> _spacingMeasurements = const [];
+  final TransformationController _canvasTransformationController =
+      TransformationController();
   String _saveLabel = 'Not saved';
   final Set<String> _loadedFontFamilies = {};
   String _projectFontFamily = 'Cairo';
@@ -41,6 +49,7 @@ class _CertificateDesignerScreenState extends State<CertificateDesignerScreen>
   @override
   void dispose() {
     WidgetsBinding.instance.removeObserver(this);
+    _canvasTransformationController.dispose();
     super.dispose();
   }
 
@@ -121,6 +130,9 @@ class _CertificateDesignerScreenState extends State<CertificateDesignerScreen>
       _columns = columns.toList()..sort();
       _previewData = preview;
       _projectSettings = projectSettings;
+      _gridEnabled = layoutSettings['grid_enabled'] is bool
+          ? layoutSettings['grid_enabled'] as bool
+          : true;
       _projectFontId = projectFontId;
       _fontIdsByFamily = fontIdsByFamily;
       _fontFamiliesById = fontFamiliesById;
@@ -338,7 +350,7 @@ class _CertificateDesignerScreenState extends State<CertificateDesignerScreen>
         ..['layout'] = {
           'canvas_width': _canvasWidth,
           'canvas_height': _canvasHeight,
-          'grid_enabled': true,
+          'grid_enabled': _gridEnabled,
           'updated_by': 'designer',
           'zoom': _zoom,
         };
@@ -373,14 +385,79 @@ class _CertificateDesignerScreenState extends State<CertificateDesignerScreen>
     });
   }
 
+  void _toggleGrid() {
+    setState(() {
+      _gridEnabled = !_gridEnabled;
+      _hasUnsavedChanges = true;
+      _saveLabel = 'Unsaved changes';
+    });
+  }
+
+  void _startFieldDrag(String id) {
+    final field = _fields.firstWhere((item) => item.id == id);
+    setState(() {
+      _selectedId = id;
+      _isFieldSnapped = false;
+      _snapAxisX = false;
+      _snapAxisY = false;
+      _spacingMeasurements = const [];
+      _alignmentGuideCenter = Offset(
+        field.x + field.width / 2,
+        field.y + field.height / 2,
+      );
+    });
+  }
+
   void _moveField(String id, Offset delta) {
     final field = _fields.firstWhere((item) => item.id == id);
-    final next = field.copyWith(
-      // The gesture's local delta is already expressed in canvas coordinates.
-      x: (field.x + delta.dx).clamp(0, _canvasWidth - field.width).toDouble(),
-      y: (field.y + delta.dy).clamp(0, _canvasHeight - field.height).toDouble(),
+    final effectiveZoom =
+        _zoom * _canvasTransformationController.value.getMaxScaleOnAxis();
+    final resolution = _DesignerSnapEngine.resolve(
+      moving: field,
+      fields: _fields,
+      canvasSize: Size(_canvasWidth, _canvasHeight),
+      delta: delta,
+      effectiveZoom: effectiveZoom,
     );
+    final nextX = resolution.position.dx;
+    final nextY = resolution.position.dy;
+    final nextGuideCenter = Offset(
+      nextX + field.width / 2,
+      nextY + field.height / 2,
+    );
+    final nextIsSnapped = resolution.snappedX || resolution.snappedY;
+    final enteredSnapAxis =
+        (resolution.snappedX && !_snapAxisX) ||
+        (resolution.snappedY && !_snapAxisY);
+    final feedbackChanged =
+        _alignmentGuideCenter != nextGuideCenter ||
+        _isFieldSnapped != nextIsSnapped ||
+        _snapAxisX != resolution.snappedX ||
+        _snapAxisY != resolution.snappedY ||
+        !listEquals(_spacingMeasurements, resolution.spacingMeasurements);
+    _alignmentGuideCenter = nextGuideCenter;
+    _isFieldSnapped = nextIsSnapped;
+    _snapAxisX = resolution.snappedX;
+    _snapAxisY = resolution.snappedY;
+    _spacingMeasurements = resolution.spacingMeasurements;
+    if (enteredSnapAxis) unawaited(HapticFeedback.selectionClick());
+    final next = field.copyWith(x: nextX, y: nextY);
+    final fieldsBeforeMove = _fields;
     _replaceField(next);
+    if (feedbackChanged && identical(fieldsBeforeMove, _fields)) {
+      setState(() {});
+    }
+  }
+
+  void _endFieldDrag() {
+    if (_alignmentGuideCenter == null) return;
+    setState(() {
+      _alignmentGuideCenter = null;
+      _isFieldSnapped = false;
+      _snapAxisX = false;
+      _snapAxisY = false;
+      _spacingMeasurements = const [];
+    });
   }
 
   void _resizeField(
@@ -577,10 +654,17 @@ class _CertificateDesignerScreenState extends State<CertificateDesignerScreen>
             canvasWidth: _canvasWidth,
             canvasHeight: _canvasHeight,
             zoom: _zoom,
+            gridEnabled: _gridEnabled,
+            transformationController: _canvasTransformationController,
+            alignmentGuideCenter: _alignmentGuideCenter,
+            alignmentGuidesSnapped: _isFieldSnapped,
+            spacingMeasurements: _spacingMeasurements,
             fontFamilies: _fontFamilies,
             fieldRenderer: widget.fieldRenderer,
             onSelect: (id) => setState(() => _selectedId = id),
             onMove: _moveField,
+            onDragStart: _startFieldDrag,
+            onDragEnd: _endFieldDrag,
             onResize: _resizeField,
           );
     return PopScope(
@@ -670,13 +754,21 @@ class _CertificateDesignerScreenState extends State<CertificateDesignerScreen>
                         ),
                       ),
                     IconButton(
+                      key: const ValueKey('toggle-grid'),
+                      tooltip: context.l10n.text(
+                        _gridEnabled ? 'Hide grid' : 'Show grid',
+                      ),
+                      onPressed: _toggleGrid,
+                      icon: Icon(
+                        _gridEnabled
+                            ? Icons.grid_on_rounded
+                            : Icons.grid_off_rounded,
+                      ),
+                    ),
+                    IconButton(
                       tooltip: context.l10n.text('Zoom out'),
                       onPressed: () => _changeZoom(_zoom - .1),
                       icon: const Icon(Icons.remove),
-                    ),
-                    Text(
-                      '${(_zoom * 100).round()}%',
-                      style: Theme.of(context).textTheme.labelMedium,
                     ),
                     IconButton(
                       tooltip: context.l10n.text('Zoom in'),

@@ -322,6 +322,11 @@ const _en = <String, String>{
       'Choose the font available to this project.',
   'Place fields on the certificate canvas.':
       'Place fields on the certificate canvas.',
+  'Show grid': 'Show grid',
+  'Hide grid': 'Hide grid',
+  'Field snapped to alignment guides': 'Field snapped to alignment guides',
+  'Alignment guides visible': 'Alignment guides visible',
+  'Equal spacing guides: {distances}': 'Equal spacing guides: {distances}',
   'Create certificates after setup is complete.':
       'Create certificates after setup is complete.',
   'Not set': 'Not set',

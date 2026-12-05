@@ -408,9 +408,7 @@ Future<void> _openColorPicker(WidgetTester tester) async {
   final colorInput = find.byKey(const ValueKey('designer-color-input'));
   await tester.ensureVisible(colorInput);
   await tester.pumpAndSettle();
-  await tester.tap(
-    find.descendant(of: colorInput, matching: find.text('#20332B')),
-  );
+  await tester.tap(colorInput);
   await tester.pumpAndSettle();
   expect(find.byKey(const ValueKey('designer-color-picker')), findsOneWidget);
 }

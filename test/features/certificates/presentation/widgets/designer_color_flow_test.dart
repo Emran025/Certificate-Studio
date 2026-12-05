@@ -42,9 +42,9 @@ void main() {
     (tester) async {
       SharedPreferences.setMockInitialValues({});
       await _pumpDesigner(tester);
-      print('color-flow: pumped designer');
+      debugPrint('color-flow: pumped designer');
       await _openColorPicker(tester);
-      print('color-flow: opened picker');
+      debugPrint('color-flow: opened picker');
 
       final standardTransparent = find.byKey(
         const ValueKey('designer-color-transparent-standard'),
@@ -57,10 +57,10 @@ void main() {
 
       await tester.tap(paletteTransparent);
       await tester.pump();
-      print('color-flow: selected transparent');
+      debugPrint('color-flow: selected transparent');
       await tester.tap(find.byKey(const ValueKey('designer-color-apply')));
       await tester.pumpAndSettle();
-      print('color-flow: applied transparent');
+      debugPrint('color-flow: applied transparent');
 
       expect(
         tester.widget<CertificateCanvasField>(_fieldWithText('Aisha')).color,
@@ -72,19 +72,19 @@ void main() {
 
       await tester.tapAt(tester.getCenter(_fieldWithText('Aisha')));
       await tester.pumpAndSettle();
-      print('color-flow: reselected field');
+      debugPrint('color-flow: reselected field');
       final propertiesButton = find.byTooltip('Field properties');
       if (propertiesButton.evaluate().isNotEmpty) {
         await tester.tap(propertiesButton);
         await tester.pumpAndSettle();
-        print('color-flow: reopened properties');
+        debugPrint('color-flow: reopened properties');
       }
       final colorInput = find.byKey(const ValueKey('designer-color-input'));
       await tester.ensureVisible(colorInput);
       await tester.pumpAndSettle();
       await tester.tap(colorInput);
       await tester.pumpAndSettle();
-      print('color-flow: reopened picker');
+      debugPrint('color-flow: reopened picker');
 
       expect(
         find.byKey(const ValueKey('designer-color-transparent-recent')),

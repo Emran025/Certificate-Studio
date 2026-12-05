@@ -993,7 +993,9 @@ class _ColorInputState extends State<_ColorInput> {
     _pickerOpen = false;
     FocusManager.instance.primaryFocus?.unfocus();
     entry?.remove();
-    entry?.dispose();
+    if (entry != null) {
+      WidgetsBinding.instance.addPostFrameCallback((_) => entry.dispose());
+    }
   }
 
   void _cancelPicker() {

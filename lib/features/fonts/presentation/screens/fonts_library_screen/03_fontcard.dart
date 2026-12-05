@@ -29,6 +29,7 @@ class _FontCard extends StatelessWidget {
       fontFamily: font.family,
       fontSize: compact ? 16 : 22,
       fontWeight: bold ? FontWeight.bold : FontWeight.normal,
+      fontVariations: [FontVariation.weight(bold ? 700 : 400)],
       fontStyle: italic ? FontStyle.italic : FontStyle.normal,
       decoration: underline ? TextDecoration.underline : TextDecoration.none,
     );

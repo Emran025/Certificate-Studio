@@ -98,19 +98,9 @@ class CertificateArtifactRenderer {
     );
   }
 
-  static Future<List<int>> renderPdf({
-    required Map<String, dynamic> values,
-    required List<Map<String, Object?>> fields,
-    required Map<String, dynamic> record,
-    required List<int>? templateBytes,
-    required Map<String, Object?> template,
-    required Map<String, List<int>> fontBytesByFamily,
-    List<int>? preparedBackgroundBytes,
-  }) async {
-    final document = pw.Document(title: 'Certificate');
-    // A corrupt/unsupported imported font must never abort certificate
-    // generation. Keep the bundled Cairo font as the guaranteed base font and
-    // ignore only the invalid family, preserving every existing layout value.
+  static Map<String, pw.Font> _decodePdfFonts(
+    Map<String, List<int>> fontBytesByFamily,
+  ) {
     final fonts = <String, pw.Font>{};
     for (final entry in fontBytesByFamily.entries) {
       try {
@@ -118,13 +108,33 @@ class CertificateArtifactRenderer {
           ByteData.sublistView(Uint8List.fromList(entry.value)),
         );
       } on Object {
-        // The requested family will safely resolve to Cairo below.
+        // The requested family will safely resolve to the fallback font below.
       }
     }
+    return fonts;
+  }
+
+  static Future<List<int>> renderPdf({
+    required Map<String, dynamic> values,
+    required List<Map<String, Object?>> fields,
+    required Map<String, dynamic> record,
+    required List<int>? templateBytes,
+    required Map<String, Object?> template,
+    required Map<String, List<int>> fontBytesByFamily,
+    Map<String, List<int>> boldFontBytesByFamily = const {},
+    List<int>? preparedBackgroundBytes,
+  }) async {
+    final document = pw.Document(title: 'Certificate');
+    // A corrupt/unsupported imported font must never abort certificate
+    // generation. Keep the bundled Cairo font as the guaranteed base font and
+    // ignore only the invalid family, preserving every existing layout value.
+    final fonts = _decodePdfFonts(fontBytesByFamily);
     if (fonts.isEmpty) {
       throw StateError('No usable certificate font is available');
     }
+    final boldFonts = _decodePdfFonts(boldFontBytesByFamily);
     final defaultFont = fonts['Cairo'] ?? fonts.values.first;
+    final defaultBoldFont = boldFonts['Cairo'] ?? defaultFont;
     final canvasWidth = _number(template['width'], 1000);
     final canvasHeight = _number(template['height'], 700);
     final dpi = _number(template['dpi'], 96);
@@ -176,7 +186,9 @@ class CertificateArtifactRenderer {
                     pageWidth,
                     pageHeight,
                     fonts,
+                    boldFonts,
                     defaultFont,
+                    defaultBoldFont,
                   ),
             if (!fields.any(_isQrField))
               _pdfQrField(
@@ -604,14 +616,21 @@ class CertificateArtifactRenderer {
     double pageWidth,
     double pageHeight,
     Map<String, pw.Font> fonts,
+    Map<String, pw.Font> boldFonts,
     pw.Font defaultFont,
+    pw.Font defaultBoldFont,
   ) {
     final position = _jsonMap(field['position_json']);
     final style = _jsonMap(field['style_json']);
+    final isBold = style['bold'] == true || style['font_weight'] == 'bold';
     final requestedFamily = style['font_family']?.toString().trim();
     final font = requestedFamily == null || requestedFamily.isEmpty
         ? defaultFont
         : fonts[requestedFamily] ?? defaultFont;
+    final boldFont = requestedFamily == null || requestedFamily.isEmpty
+        ? defaultBoldFont
+        : boldFonts[requestedFamily] ??
+              (identical(font, defaultFont) ? defaultBoldFont : font);
     final text = applyCertificateTextCase(
       _fieldText(values, field),
       style['text_case']?.toString() ?? 'none',
@@ -653,15 +672,17 @@ class CertificateArtifactRenderer {
         : pw.TextDirection.ltr;
     final textStyle = pw.TextStyle(
       color: _pdfColor(style['color'] as String?),
-      font: font,
+      fontNormal: font,
+      fontBold: boldFont,
+      fontItalic: font,
+      fontBoldItalic: boldFont,
       fontFallback: [
+        if (isBold) defaultBoldFont,
         defaultFont,
         ...fonts.values.where((item) => item != font && item != defaultFont),
       ],
       fontSize: _number(style['font_size'], 24) / canvasWidth * pageWidth,
-      fontWeight: style['bold'] == true || style['font_weight'] == 'bold'
-          ? pw.FontWeight.bold
-          : pw.FontWeight.normal,
+      fontWeight: isBold ? pw.FontWeight.bold : pw.FontWeight.normal,
       fontStyle: style['italic'] == true
           ? pw.FontStyle.italic
           : pw.FontStyle.normal,

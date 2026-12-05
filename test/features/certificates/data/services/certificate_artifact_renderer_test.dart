@@ -1,4 +1,5 @@
 import 'dart:convert';
+import 'dart:io';
 import 'dart:typed_data';
 
 import 'package:certificate_crypto/certificate_crypto.dart';
@@ -149,5 +150,57 @@ void main() {
     expect(minY, greaterThanOrEqualTo((110 * pixelScaleY).floor()));
     expect(maxY, lessThan((160 * pixelScaleY).ceil()));
     expect(decodeQrRecord(output)?['certificate_id'], 'rectangular-qr-record');
+  });
+
+  test('renders bold fields with the bold Cairo font in PDF output', () async {
+    final regularBytes = File(
+      'assets/fonts/Cairo-Regular.ttf',
+    ).readAsBytesSync();
+    final boldBytes = File('assets/fonts/Cairo-Bold.ttf').readAsBytesSync();
+    final record = <String, dynamic>{'certificate_id': 'bold-pdf-test'};
+    final template = <String, Object?>{'width': 400, 'height': 200, 'dpi': 72};
+
+    final normalPdf = await CertificateArtifactRenderer.renderPdf(
+      values: const {'recipient': 'سارة'},
+      fields: [
+        {
+          'source': 'recipient',
+          'position_json': jsonEncode({
+            'x': 20,
+            'y': 20,
+            'width': 200,
+            'height': 60,
+          }),
+          'style_json': jsonEncode({'bold': false, 'font_family': 'Cairo'}),
+        },
+      ],
+      record: record,
+      templateBytes: null,
+      template: template,
+      fontBytesByFamily: {'Cairo': regularBytes},
+      boldFontBytesByFamily: {'Cairo': boldBytes},
+    );
+    final boldPdf = await CertificateArtifactRenderer.renderPdf(
+      values: const {'recipient': 'سارة'},
+      fields: [
+        {
+          'source': 'recipient',
+          'position_json': jsonEncode({
+            'x': 20,
+            'y': 20,
+            'width': 200,
+            'height': 60,
+          }),
+          'style_json': jsonEncode({'bold': true, 'font_family': 'Cairo'}),
+        },
+      ],
+      record: record,
+      templateBytes: null,
+      template: template,
+      fontBytesByFamily: {'Cairo': regularBytes},
+      boldFontBytesByFamily: {'Cairo': boldBytes},
+    );
+
+    expect(boldPdf, isNot(equals(normalPdf)));
   });
 }

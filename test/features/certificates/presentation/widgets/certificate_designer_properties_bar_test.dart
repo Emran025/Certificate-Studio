@@ -5,6 +5,8 @@ import 'package:certificate_studio/core/database/app_database.dart';
 import 'package:certificate_studio/core/database/database_tables.dart';
 import 'package:certificate_studio/features/certificates/presentation/screens/certificate_designer_screen.dart';
 import 'package:certificate_studio/features/certificates/presentation/widgets/certificate_canvas_visual.dart';
+import 'package:certificate_studio/shared/themes/app_theme.dart';
+import 'package:flutter/gestures.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_localizations/flutter_localizations.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -186,6 +188,51 @@ void main() {
       expect(tester.takeException(), isNull);
     },
   );
+
+  testWidgets(
+    'toggles Bold cleanly on desktop and bottom bar in Arabic RTL with AppTheme',
+    (tester) async {
+      for (final size in [const Size(1280, 900), const Size(390, 844)]) {
+        await _pumpDesigner(
+          tester,
+          surfaceSize: size,
+          locale: const Locale('ar'),
+          theme: AppTheme.light,
+          screenKey: ValueKey(size),
+        );
+
+        await tester.tap(find.text('Aisha').last);
+        await tester.pumpAndSettle();
+
+        final boldButton = find.byTooltip('عريض');
+        await tester.ensureVisible(boldButton);
+        await tester.pumpAndSettle();
+        await tester.tapAt(
+          tester.getCenter(boldButton),
+          kind: PointerDeviceKind.mouse,
+        );
+        await tester.pumpAndSettle();
+
+        Text canvasText() => tester.widget<Text>(
+          find.descendant(
+            of: find.byType(CertificateCanvasField),
+            matching: find.text('Aisha'),
+          ),
+        );
+
+        expect(canvasText().style?.fontWeight, FontWeight.bold);
+        expect(tester.takeException(), isNull);
+
+        await tester.tapAt(
+          tester.getCenter(boldButton),
+          kind: PointerDeviceKind.mouse,
+        );
+        await tester.pumpAndSettle();
+        expect(canvasText().style?.fontWeight, FontWeight.normal);
+        expect(tester.takeException(), isNull);
+      }
+    },
+  );
 }
 
 Future<void> _pumpDesigner(
@@ -193,6 +240,8 @@ Future<void> _pumpDesigner(
   required Size surfaceSize,
   bool includeStaticAndQr = false,
   Locale? locale,
+  ThemeData? theme,
+  Key? screenKey,
 }) async {
   final database = InMemoryAppDatabase();
   await database.open();
@@ -303,6 +352,7 @@ Future<void> _pumpDesigner(
 
   await tester.pumpWidget(
     MaterialApp(
+      theme: theme,
       locale: locale,
       supportedLocales: AppLocalizations.supportedLocales,
       localizationsDelegates: const [
@@ -312,6 +362,7 @@ Future<void> _pumpDesigner(
         GlobalCupertinoLocalizations.delegate,
       ],
       home: CertificateDesignerScreen(
+        key: screenKey,
         database: database,
         projectId: 'project-1',
         projectName: 'Demo project',

@@ -12,6 +12,7 @@ class PdfRenderWorker {
 
   static Future<PdfRenderWorker> start({
     required Map<String, List<int>> fontBytesByFamily,
+    Map<String, List<int>> boldFontBytesByFamily = const {},
     required List<int>? templateBytes,
     required Map<String, Object?> template,
   }) async {
@@ -21,6 +22,7 @@ class PdfRenderWorker {
       'reply': handshake.sendPort,
       'responses': responsePort.sendPort,
       'fonts': fontBytesByFamily,
+      'boldFonts': boldFontBytesByFamily,
       'templateBytes': templateBytes,
       'template': template,
     });
@@ -59,6 +61,11 @@ void _pdfRenderWorkerEntry(Map<String, Object?> init) {
       (key, value) => MapEntry(key.toString(), List<int>.from(value as List)),
     ),
   );
+  final boldFonts = Map<String, List<int>>.from(
+    ((init['boldFonts'] as Map?) ?? const {}).map(
+      (key, value) => MapEntry(key.toString(), List<int>.from(value as List)),
+    ),
+  );
   final template = Map<String, Object?>.from(init['template'] as Map);
   final dpi = _number(template['dpi'], 96).clamp(1, 1200);
   final background = CertificateArtifactRenderer.preparePdfBackground(
@@ -84,6 +91,7 @@ void _pdfRenderWorkerEntry(Map<String, Object?> init) {
         templateBytes: null,
         template: Map<String, Object?>.from(args['template'] as Map),
         fontBytesByFamily: fonts,
+        boldFontBytesByFamily: boldFonts,
         preparedBackgroundBytes: background,
       );
       (init['responses'] as SendPort).send(<Object?>[id, bytes]);

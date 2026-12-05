@@ -42,8 +42,10 @@ class _PropertiesPanel extends StatelessWidget {
     tooltip: context.l10n.text('Hide properties panel'),
     visualDensity: VisualDensity.compact,
     onPressed: onDismiss,
+    padding: !bottomBarMode ? null : EdgeInsets.zero,
+
     icon: bottomBarMode
-        ? const Icon(Icons.keyboard_arrow_down_rounded)
+        ? const Icon(CupertinoIcons.square_split_1x2)
         : Transform.flip(
             flipX: Directionality.of(context) == TextDirection.ltr,
             child: const Icon(CupertinoIcons.sidebar_left),
@@ -97,37 +99,56 @@ class _PropertiesPanel extends StatelessWidget {
     _DesignerField selected,
   ) {
     final l10n = context.l10n;
+    const compactActionConstraints = BoxConstraints.tightFor(
+      width: 34,
+      height: 36,
+    );
+    const compactButtonStyle = ButtonStyle(
+      tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+    );
     return Row(
       mainAxisSize: MainAxisSize.min,
       children: [
-        PopupMenuButton<String>(
-          key: const ValueKey('designer-text-case'),
-          tooltip: l10n.text('Change case'),
-          initialValue: selected.textCase,
-          onSelected: (value) => onChanged(selected.copyWith(textCase: value)),
-          itemBuilder: (_) => [
-            PopupMenuItem(
-              value: 'none',
-              child: Text(l10n.text('Normal case')),
-            ),
-            PopupMenuItem(
-              value: 'upper',
-              child: Text(l10n.text('Uppercase')),
-            ),
-            PopupMenuItem(
-              value: 'lower',
-              child: Text(l10n.text('Lowercase')),
-            ),
-            PopupMenuItem(
-              value: 'title',
-              child: Text(l10n.text('Title case')),
-            ),
-          ],
-          icon: const Icon(Icons.text_fields),
+        SizedBox(
+          width: 34,
+          height: 36,
+          child: PopupMenuButton<String>(
+            key: const ValueKey('designer-text-case'),
+            tooltip: l10n.text('Change case'),
+            padding: EdgeInsets.zero,
+            iconSize: 20,
+            style: compactButtonStyle,
+            initialValue: selected.textCase,
+            onSelected: (value) =>
+                onChanged(selected.copyWith(textCase: value)),
+            itemBuilder: (_) => [
+              PopupMenuItem(
+                value: 'none',
+                child: Text(l10n.text('Normal case')),
+              ),
+              PopupMenuItem(
+                value: 'upper',
+                child: Text(l10n.text('Uppercase')),
+              ),
+              PopupMenuItem(
+                value: 'lower',
+                child: Text(l10n.text('Lowercase')),
+              ),
+              PopupMenuItem(
+                value: 'title',
+                child: Text(l10n.text('Title case')),
+              ),
+            ],
+            icon: const Icon(Icons.text_fields),
+          ),
         ),
         IconButton(
           key: const ValueKey('designer-clear-formatting'),
           tooltip: l10n.text('Clear formatting'),
+          padding: EdgeInsets.zero,
+          constraints: compactActionConstraints,
+          style: compactButtonStyle,
+          visualDensity: VisualDensity.compact,
           onPressed: () => onChanged(
             selected.copyWith(
               fontFamily: defaultFontFamily,
@@ -144,14 +165,18 @@ class _PropertiesPanel extends StatelessWidget {
               textBackgroundColor: null,
             ),
           ),
-          icon: const Icon(Icons.format_clear),
+          icon: const Icon(Icons.format_clear, size: 20),
         ),
         IconButton(
           key: const ValueKey('designer-clear-card-formatting'),
           tooltip: l10n.text('Clear card formatting'),
+          padding: EdgeInsets.zero,
+          constraints: compactActionConstraints,
+          style: compactButtonStyle,
+          visualDensity: VisualDensity.compact,
           onPressed: () =>
               onChanged(selected.copyWith(cardBackgroundColor: null)),
-          icon: const Icon(Icons.layers_clear_outlined),
+          icon: const Icon(Icons.layers_clear_outlined, size: 20),
         ),
       ],
     );
@@ -264,11 +289,7 @@ class _PropertiesPanel extends StatelessWidget {
           for (final family in fontOptions)
             DropdownMenuItem(
               value: family,
-              child: Text(
-                family,
-                maxLines: 1,
-                overflow: TextOverflow.ellipsis,
-              ),
+              child: Text(family, maxLines: 1, overflow: TextOverflow.ellipsis),
             ),
         ],
         onChanged: (value) {
@@ -1066,6 +1087,10 @@ class _ColorInputState extends State<_ColorInput> {
           ? context.l10n.text('Transparent')
           : widget.tooltip,
       padding: EdgeInsets.zero,
+      constraints: const BoxConstraints.tightFor(width: 34, height: 34),
+      style: IconButton.styleFrom(
+        tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+      ),
       visualDensity: VisualDensity.compact,
       onPressed: _isApplying ? null : _showPicker,
       icon: Container(

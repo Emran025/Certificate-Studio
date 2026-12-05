@@ -67,6 +67,7 @@ class CertificateGenerationService
   final CertificateArtifactStore artifactStore;
   final CertificateCanvasCapture? canvasCapture;
   Future<List<int>>? _arabicFontBytes;
+  Future<List<int>>? _arabicBoldFontBytes;
   final Map<String, Future<List<int>?>> _templateBytesCache = {};
   Future<Map<String, List<int>>>? _projectFontBytes;
   PdfRenderWorker? _pdfWorker;
@@ -400,10 +401,12 @@ class CertificateGenerationService
     Map<String, Object?> template,
   ) async {
     final fontBytes = await _loadArabicFontBytes();
+    final boldFontBytes = await _loadArabicBoldFontBytes();
     final fontBytesByFamily = await (_projectFontBytes ??=
         _loadProjectFontBytes(fontBytes));
     final worker = _pdfWorker ??= await PdfRenderWorker.start(
       fontBytesByFamily: fontBytesByFamily,
+      boldFontBytesByFamily: {'Cairo': boldFontBytes},
       templateBytes: templateBytes,
       template: template,
     );
@@ -492,6 +495,13 @@ class CertificateGenerationService
   Future<List<int>> _loadArabicFontBytes() async {
     return _arabicFontBytes ??= () async {
       final bytes = await rootBundle.load('assets/fonts/Cairo-Regular.ttf');
+      return bytes.buffer.asUint8List(bytes.offsetInBytes, bytes.lengthInBytes);
+    }();
+  }
+
+  Future<List<int>> _loadArabicBoldFontBytes() async {
+    return _arabicBoldFontBytes ??= () async {
+      final bytes = await rootBundle.load('assets/fonts/Cairo-Bold.ttf');
       return bytes.buffer.asUint8List(bytes.offsetInBytes, bytes.lengthInBytes);
     }();
   }

@@ -32,7 +32,7 @@ class _CertificateDesignerScreenState extends State<CertificateDesignerScreen>
   final TransformationController _canvasTransformationController =
       TransformationController();
   String _saveLabel = 'Not saved';
-  final Set<String> _loadedFontFamilies = {};
+  final Set<String> _loadedFontFamilies = {'Cairo'};
   String _projectFontFamily = 'Cairo';
   String? _projectFontId;
   Map<String, String> _fontIdsByFamily = {};
@@ -213,6 +213,7 @@ class _CertificateDesignerScreenState extends State<CertificateDesignerScreen>
   }
 
   Future<void> _registerImportedFonts(List<Map<String, Object?>> rows) async {
+    final loadersByFamily = <String, FontLoader>{};
     for (final row in rows) {
       final family = row['family']?.toString().trim();
       if (family == null ||
@@ -226,13 +227,14 @@ class _CertificateDesignerScreenState extends State<CertificateDesignerScreen>
           ? List<int>.from(storedBytes)
           : await readTemplateBytes(path);
       if (bytes == null || bytes.isEmpty) continue;
+      (loadersByFamily[family] ??= FontLoader(family)).addFont(
+        Future.value(ByteData.sublistView(Uint8List.fromList(bytes))),
+      );
+    }
+    for (final entry in loadersByFamily.entries) {
       try {
-        final loader = FontLoader(family)
-          ..addFont(
-            Future.value(ByteData.sublistView(Uint8List.fromList(bytes))),
-          );
-        await loader.load();
-        _loadedFontFamilies.add(family);
+        await entry.value.load();
+        _loadedFontFamilies.add(entry.key);
       } on Object {
         // Keep the font selectable for PDF fallback even when Flutter cannot
         // load its format; one invalid font must not block the designer.

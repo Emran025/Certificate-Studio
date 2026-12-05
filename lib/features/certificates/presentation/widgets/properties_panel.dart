@@ -771,6 +771,7 @@ class _ColorInput extends StatefulWidget {
 class _ColorInputState extends State<_ColorInput> {
   final _store = RecentDesignerColorStore();
   final _anchorKey = GlobalKey();
+  final _pickerFocusNode = FocusNode();
   late final TextEditingController _hexController;
   List<String> _recentColors = const [];
   List<String> _savedRecentColors = const [];
@@ -820,6 +821,7 @@ class _ColorInputState extends State<_ColorInput> {
   @override
   void dispose() {
     _removePickerEntry();
+    _pickerFocusNode.dispose();
     _hexController.dispose();
     super.dispose();
   }
@@ -921,6 +923,7 @@ class _ColorInputState extends State<_ColorInput> {
         );
 
         return Focus(
+          focusNode: _pickerFocusNode,
           autofocus: true,
           onKeyEvent: (_, event) {
             if (event is KeyDownEvent &&
@@ -991,7 +994,7 @@ class _ColorInputState extends State<_ColorInput> {
     final entry = _pickerEntry;
     _pickerEntry = null;
     _pickerOpen = false;
-    FocusManager.instance.primaryFocus?.unfocus();
+    _pickerFocusNode.unfocus();
     entry?.remove();
     if (entry != null) {
       WidgetsBinding.instance.addPostFrameCallback((_) => entry.dispose());

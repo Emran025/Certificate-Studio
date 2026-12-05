@@ -812,7 +812,6 @@ class _ColorInputState extends State<_ColorInput> {
     if (oldWidget.value != widget.value && !_pickerOpen) {
       _draftHex = _currentHex;
       _draftIsTransparent = widget.value == null;
-      _replaceHexText(_draftHex);
       _hexError = null;
     }
   }

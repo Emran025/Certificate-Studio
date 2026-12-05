@@ -781,6 +781,7 @@ class _ColorInputState extends State<_ColorInput> {
   OverlayEntry? _pickerEntry;
   bool _pickerOpen = false;
   bool _isApplying = false;
+  bool _pickerRefreshScheduled = false;
 
   String get _currentHex => widget.value == null
       ? '#000000'
@@ -975,7 +976,16 @@ class _ColorInputState extends State<_ColorInput> {
     overlay.insert(_pickerEntry!);
   }
 
-  void _refreshPickerEntry() => _pickerEntry?.markNeedsBuild();
+  void _refreshPickerEntry() {
+    if (_pickerRefreshScheduled || !_pickerOpen || _pickerEntry == null) {
+      return;
+    }
+    _pickerRefreshScheduled = true;
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      _pickerRefreshScheduled = false;
+      if (mounted && _pickerOpen) _pickerEntry?.markNeedsBuild();
+    });
+  }
 
   void _removePickerEntry() {
     final entry = _pickerEntry;

@@ -68,6 +68,11 @@ jobs:
             test/features/certificates/presentation/widgets/designer_color_sampling_test.dart
             test/features/templates/data/services/template_image_dimensions_test.dart
           )
+          echo "=== Reproducing transparent color flow in isolation ==="
+          timeout --signal=TERM --kill-after=10s 45s \
+            flutter test test/features/certificates/presentation/widgets/designer_color_flow_test.dart \
+            --name "transparent is available in all palettes and saved to recent colors" \
+            --dart-define=use_arabic=true --timeout 20s --reporter expanded
           for test_file in "${tests[@]}"; do
             echo "=== Running ${test_file} ==="
             timeout --signal=TERM --kill-after=10s 90s \

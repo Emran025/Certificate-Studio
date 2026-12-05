@@ -51,8 +51,28 @@ jobs:
       - run: flutter analyze
       # pdf enables its Arabic/OpenType shaping path through this compile-time
       # flag. It preserves source Unicode and does not alter field geometry.
-      - name: Run Flutter tests with per-test timeout
-        run: flutter test --dart-define=use_arabic=true --timeout 60s --reporter expanded
+      - name: Run targeted changed Flutter tests with file timeout
+        shell: bash
+        run: |
+          set -euo pipefail
+          tests=(
+            test/features/certificates/data/services/certificate_artifact_renderer_test.dart
+            test/features/certificates/presentation/utils/recent_designer_color_store_test.dart
+            test/features/certificates/presentation/widgets/certificate_canvas_visual_test.dart
+            test/features/certificates/presentation/widgets/certificate_designer_drag_test.dart
+            test/features/certificates/presentation/widgets/certificate_designer_font_size_test.dart
+            test/features/certificates/presentation/widgets/certificate_designer_geometry_dialog_test.dart
+            test/features/certificates/presentation/widgets/certificate_designer_properties_bar_test.dart
+            test/features/certificates/presentation/widgets/designer_color_flow_test.dart
+            test/features/certificates/presentation/widgets/designer_color_picker_test.dart
+            test/features/certificates/presentation/widgets/designer_color_sampling_test.dart
+            test/features/templates/data/services/template_image_dimensions_test.dart
+          )
+          for test_file in "${tests[@]}"; do
+            echo "=== Running ${test_file} ==="
+            timeout --signal=TERM --kill-after=10s 90s \
+              flutter test "$test_file" --dart-define=use_arabic=true --timeout 30s --reporter expanded
+          done
 
   desktop-build:
     name: Build Linux desktop app

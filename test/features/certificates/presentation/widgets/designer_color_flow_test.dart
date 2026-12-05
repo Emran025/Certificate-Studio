@@ -37,6 +37,55 @@ void main() {
     },
   );
 
+  testWidgets(
+    'transparent is available in all palettes and saved to recent colors',
+    (tester) async {
+      SharedPreferences.setMockInitialValues({});
+      await _pumpDesigner(tester);
+      await _openColorPicker(tester);
+
+      final standardTransparent = find.byKey(
+        const ValueKey('designer-color-transparent-standard'),
+      );
+      final paletteTransparent = find.byKey(
+        const ValueKey('designer-color-transparent-palette'),
+      );
+      expect(standardTransparent, findsOneWidget);
+      expect(paletteTransparent, findsOneWidget);
+
+      await tester.tap(paletteTransparent);
+      await tester.pump();
+      await tester.tap(find.byKey(const ValueKey('designer-color-apply')));
+      await tester.pumpAndSettle();
+
+      expect(
+        tester.widget<CertificateCanvasField>(_fieldWithText('Aisha')).color,
+        '#00000000',
+      );
+      expect(await RecentDesignerColorStore().read(), [
+        RecentDesignerColorStore.transparentColor,
+      ]);
+
+      await tester.tapAt(tester.getCenter(_fieldWithText('Aisha')));
+      await tester.pumpAndSettle();
+      final propertiesButton = find.byTooltip('Field properties');
+      if (propertiesButton.evaluate().isNotEmpty) {
+        await tester.tap(propertiesButton);
+        await tester.pumpAndSettle();
+      }
+      final colorInput = find.byKey(const ValueKey('designer-color-input'));
+      await tester.ensureVisible(colorInput);
+      await tester.pumpAndSettle();
+      await tester.tap(colorInput);
+      await tester.pumpAndSettle();
+
+      expect(
+        find.byKey(const ValueKey('designer-color-transparent-recent')),
+        findsOneWidget,
+      );
+    },
+  );
+
   testWidgets('clearing history is canceled with the color draft', (
     tester,
   ) async {
@@ -127,11 +176,18 @@ void main() {
     expect(await RecentDesignerColorStore().read(), ['#A1B2C3']);
   });
 
-  testWidgets('eyedropper samples the canvas and reopens the color panel', (
+  testWidgets('eyedropper samples the blank background and reopens the panel', (
     tester,
   ) async {
     SharedPreferences.setMockInitialValues({});
-    await _pumpDesigner(tester, colorSampler: (_, _) async => '#FFFFFF');
+    Offset? sampledPosition;
+    await _pumpDesigner(
+      tester,
+      colorSampler: (_, position) async {
+        sampledPosition = position;
+        return '#FFFFFF';
+      },
+    );
     await _openColorPicker(tester);
 
     final eyedropper = find.byKey(const ValueKey('designer-color-eyedropper'));
@@ -160,7 +216,145 @@ void main() {
           .text,
       '#FFFFFF',
     );
+    expect(sampledPosition, isNotNull);
+    expect(sampledPosition!.dx, greaterThan(0));
+    expect(sampledPosition!.dy, greaterThan(0));
   });
+
+  testWidgets('eyedropper picks the color of a single field', (tester) async {
+    SharedPreferences.setMockInitialValues({});
+    var samplerCalls = 0;
+    await _pumpDesigner(
+      tester,
+      colorSampler: (_, _) async {
+        samplerCalls++;
+        return '#FFFFFF';
+      },
+    );
+    await _openColorPicker(tester);
+    await _startCanvasPick(tester);
+
+    final hitArea = find.byKey(const ValueKey('canvas-color-pick-hit-area'));
+    final viewport = tester.getRect(find.byType(InteractiveViewer));
+    final visibleField = tester
+        .getRect(_fieldWithText('Aisha'))
+        .intersect(tester.getRect(hitArea))
+        .intersect(viewport);
+    expect(visibleField.isEmpty, isFalse);
+    await tester.tapAt(visibleField.center);
+    await tester.pumpAndSettle();
+
+    expect(
+      tester
+          .widget<TextField>(find.byKey(const ValueKey('designer-color-hex')))
+          .controller!
+          .text,
+      '#20332B',
+    );
+    expect(samplerCalls, 0);
+  });
+
+  testWidgets('eyedropper chooses the topmost overlapping field color', (
+    tester,
+  ) async {
+    SharedPreferences.setMockInitialValues({});
+    var samplerCalls = 0;
+    await _pumpDesigner(
+      tester,
+      additionalFields: [
+        _staticFieldRow(
+          id: 'top-field',
+          text: 'Top layer',
+          color: '#C02040',
+          x: 320,
+          y: 220,
+          width: 100,
+          height: 150,
+          now: DateTime.utc(2026, 11, 10).toIso8601String(),
+        ),
+      ],
+      colorSampler: (_, _) async {
+        samplerCalls++;
+        return '#FFFFFF';
+      },
+    );
+    await _openColorPicker(tester);
+    await _startCanvasPick(tester);
+
+    final hitArea = find.byKey(const ValueKey('canvas-color-pick-hit-area'));
+    final viewport = tester.getRect(find.byType(InteractiveViewer));
+    final overlap = tester
+        .getRect(_fieldWithText('Aisha'))
+        .intersect(tester.getRect(_fieldWithText('Top layer')))
+        .intersect(tester.getRect(hitArea))
+        .intersect(viewport);
+    expect(overlap.isEmpty, isFalse);
+    await tester.tapAt(overlap.center);
+    await tester.pumpAndSettle();
+
+    expect(
+      tester
+          .widget<TextField>(find.byKey(const ValueKey('designer-color-hex')))
+          .controller!
+          .text,
+      '#C02040',
+    );
+    expect(samplerCalls, 0);
+  });
+
+  testWidgets(
+    'narrow-screen eyedropper restores the panel using the tapped canvas point',
+    (tester) async {
+      SharedPreferences.setMockInitialValues({});
+      Offset? sampledPosition;
+      await _pumpDesigner(
+        tester,
+        surfaceSize: const Size(480, 900),
+        colorSampler: (_, position) async {
+          sampledPosition = position;
+          return '#89ABCD';
+        },
+      );
+      await _openColorPicker(tester);
+      await _startCanvasPick(tester);
+
+      final hitArea = find.byKey(const ValueKey('canvas-color-pick-hit-area'));
+      final hitRect = tester.getRect(hitArea);
+      final viewport = tester.getRect(find.byType(InteractiveViewer));
+      final visibleCanvasArea = hitRect.intersect(viewport);
+      final tapPoint = visibleCanvasArea.bottomRight - const Offset(16, 16);
+      expect(visibleCanvasArea.isEmpty, isFalse);
+      expect(
+        tester.getRect(_fieldWithText('Aisha')).contains(tapPoint),
+        isFalse,
+      );
+      await tester.tapAt(tapPoint);
+      await tester.pumpAndSettle();
+
+      expect(
+        find.byKey(const ValueKey('designer-color-picker')),
+        findsOneWidget,
+      );
+      expect(
+        tester
+            .widget<TextField>(find.byKey(const ValueKey('designer-color-hex')))
+            .controller!
+            .text,
+        '#89ABCD',
+      );
+      expect(
+        tester.widget<CertificateCanvasField>(_fieldWithText('Aisha')).color,
+        '#20332B',
+      );
+      expect(sampledPosition, isNotNull);
+      final expectedPosition = Offset(
+        (tapPoint.dx - hitRect.left) * 1600 / hitRect.width,
+        (tapPoint.dy - hitRect.top) * 1100 / hitRect.height,
+      );
+      expect(sampledPosition!.dx, closeTo(expectedPosition.dx, 1));
+      expect(sampledPosition!.dy, closeTo(expectedPosition.dy, 1));
+    },
+  );
 
   testWidgets('canceling the eyedropper restores the draft without applying', (
     tester,
@@ -221,16 +415,64 @@ Future<void> _openColorPicker(WidgetTester tester) async {
   expect(find.byKey(const ValueKey('designer-color-picker')), findsOneWidget);
 }
 
+Future<void> _startCanvasPick(WidgetTester tester) async {
+  final eyedropper = find.byKey(const ValueKey('designer-color-eyedropper'));
+  await tester.ensureVisible(eyedropper);
+  await tester.pumpAndSettle();
+  await tester.tap(eyedropper);
+  await tester.pumpAndSettle();
+  expect(
+    find.byKey(const ValueKey('canvas-color-pick-hit-area')),
+    findsOneWidget,
+  );
+}
+
 Finder _fieldWithText(String text) => find.byWidgetPredicate(
   (widget) => widget is CertificateCanvasField && widget.text == text,
 );
 
+Map<String, Object?> _staticFieldRow({
+  required String id,
+  required String text,
+  required String color,
+  required double x,
+  required double y,
+  required double width,
+  required double height,
+  required String now,
+}) => {
+  'id': id,
+  'project_id': 'project-1',
+  'class_name': 'static_text',
+  'source': '',
+  'position_json': jsonEncode({
+    'x': x,
+    'y': y,
+    'width': width,
+    'height': height,
+  }),
+  'style_json': jsonEncode({
+    'kind': 'static',
+    'text': text,
+    'font_size': 28,
+    'font_family': 'Cairo',
+    'color': color,
+    'alignment': 'left',
+    'direction': 'ltr',
+  }),
+  'created_at': now,
+  'updated_at': now,
+};
+
 Future<void> _pumpDesigner(
   WidgetTester tester, {
   DesignerCanvasColorSampler? colorSampler,
+  Size surfaceSize = const Size(800, 900),
+  List<Map<String, Object?>> additionalFields = const [],
 }) async {
   final database = InMemoryAppDatabase();
   await database.open();
+  await RecentDesignerColorStore().read();
   final now = DateTime.utc(2026, 11, 10).toIso8601String();
   await database.insert(DatabaseTables.projects, {
     'id': 'project-1',
@@ -284,7 +526,10 @@ Future<void> _pumpDesigner(
     'created_at': now,
     'updated_at': now,
   });
-  await tester.binding.setSurfaceSize(const Size(800, 900));
+  for (final field in additionalFields) {
+    await database.insert(DatabaseTables.certificateFields, field);
+  }
+  await tester.binding.setSurfaceSize(surfaceSize);
   addTearDown(() async {
     await tester.binding.setSurfaceSize(null);
     await database.close();

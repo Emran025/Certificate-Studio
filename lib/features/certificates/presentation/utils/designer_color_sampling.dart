@@ -18,7 +18,13 @@ Future<String?> sampleDesignerColor(
     if (bytes == null ||
         size.isEmpty ||
         image.width == 0 ||
-        image.height == 0) {
+        image.height == 0 ||
+        !position.dx.isFinite ||
+        !position.dy.isFinite ||
+        position.dx < 0 ||
+        position.dy < 0 ||
+        position.dx >= size.width ||
+        position.dy >= size.height) {
       return null;
     }
 

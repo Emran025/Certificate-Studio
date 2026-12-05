@@ -85,11 +85,10 @@ void main() {
       await tester.pumpAndSettle();
 
       await tester.tap(find.text('Aisha'));
-      await tester.pump();
-      await tester.tap(find.byTooltip('Field properties'));
       await tester.pumpAndSettle();
       final fontSizeInput = find.byKey(const ValueKey('name-field-font-size'));
       await tester.ensureVisible(fontSizeInput);
+      await tester.pumpAndSettle();
 
       await tester.enterText(fontSizeInput, '260');
       await tester.pump();

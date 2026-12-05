@@ -11,6 +11,7 @@ import '../../../../core/files/certificate_artifact_store.dart';
 import '../../../../core/security/keys/institution_key_manager.dart';
 import '../../../../shared/utils/field_identifier.dart';
 import '../../../templates/data/services/template_image_dimensions.dart';
+import '../../domain/utils/certificate_field_layer_order.dart';
 import 'template_bytes.dart';
 import 'certificate_artifact_renderer.dart';
 import 'certificate_pdf_render_worker.dart';
@@ -86,6 +87,8 @@ class CertificateGenerationService
       DatabaseTables.certificateFields,
       where: {'project_id': projectId},
       columns: [
+        'id',
+        'created_at',
         'class_name',
         'source',
         'font_id',
@@ -102,15 +105,17 @@ class CertificateGenerationService
         if (font['id'] != null && font['family'] != null)
           font['id'].toString(): font['family'].toString(),
     };
-    final fields = rawFields.map((field) {
-      final style = _decodeJsonMap(field['style_json']);
-      final fontId = field['font_id']?.toString();
-      final family = fontId == null ? null : fontFamiliesById[fontId];
-      if (family != null && family.isNotEmpty) {
-        style['font_family'] = family;
-      }
-      return <String, Object?>{...field, 'style_json': jsonEncode(style)};
-    }).toList();
+    final fields = sortCertificateFieldsByLayerOrder(
+      rawFields.map((field) {
+        final style = _decodeJsonMap(field['style_json']);
+        final fontId = field['font_id']?.toString();
+        final family = fontId == null ? null : fontFamiliesById[fontId];
+        if (family != null && family.isNotEmpty) {
+          style['font_family'] = family;
+        }
+        return <String, Object?>{...field, 'style_json': jsonEncode(style)};
+      }).toList(),
+    );
     final projects = await database.query(
       DatabaseTables.projects,
       where: {'id': projectId},

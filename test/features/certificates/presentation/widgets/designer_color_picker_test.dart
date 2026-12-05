@@ -16,7 +16,9 @@ void main() {
     expect(localizations.text('Decrease brightness'), 'تقليل السطوع');
   });
 
-  testWidgets('Automatic selects the newest recent color', (tester) async {
+  testWidgets('recent swatches select colors without an Automatic row', (
+    tester,
+  ) async {
     String? applied;
     await tester.pumpWidget(
       _PickerHarness(
@@ -26,34 +28,63 @@ void main() {
       ),
     );
 
-    expect(find.textContaining('#123456'), findsOneWidget);
-    await tester.tap(find.byKey(const ValueKey('designer-color-automatic')));
+    expect(
+      find.byKey(const ValueKey('designer-color-automatic')),
+      findsNothing,
+    );
+    await tester.tap(find.bySemanticsLabel('Select color #123456'));
     await tester.pump();
     await tester.tap(find.byKey(const ValueKey('designer-color-apply')));
     await tester.pump();
     expect(applied, '#123456');
   });
 
-  testWidgets(
-    'Automatic falls back to the current color when history is empty',
-    (tester) async {
-      String? applied;
-      await tester.pumpWidget(
-        _PickerHarness(
-          currentHex: '#ABCDEF',
-          recentColors: const [],
-          onApplied: (hex) => applied = hex,
-        ),
-      );
+  testWidgets('top controls are compact icons and the palette is denser', (
+    tester,
+  ) async {
+    await tester.pumpWidget(
+      _PickerHarness(
+        currentHex: '#20332B',
+        recentColors: const [],
+        onApplied: (_) {},
+      ),
+    );
 
-      expect(find.textContaining('keeps current color'), findsOneWidget);
-      await tester.tap(find.byKey(const ValueKey('designer-color-automatic')));
-      await tester.pump();
-      await tester.tap(find.byKey(const ValueKey('designer-color-apply')));
-      await tester.pump();
-      expect(applied, '#ABCDEF');
-    },
-  );
+    final hex = find.byKey(const ValueKey('designer-color-hex'));
+    final moreColors = find.byKey(const ValueKey('designer-color-more'));
+    final eyedropper = find.byKey(const ValueKey('designer-color-eyedropper'));
+    final hexRect = tester.getRect(hex);
+    final moreRect = tester.getRect(moreColors);
+    final eyedropperRect = tester.getRect(eyedropper);
+
+    expect(hexRect.right, lessThanOrEqualTo(moreRect.left));
+    expect(moreRect.right, lessThanOrEqualTo(eyedropperRect.left));
+    expect((hexRect.center.dy - moreRect.center.dy).abs(), lessThan(4));
+    expect((hexRect.center.dy - eyedropperRect.center.dy).abs(), lessThan(4));
+    expect(find.byTooltip('More colors'), findsOneWidget);
+    expect(find.byTooltip('Pick from design'), findsOneWidget);
+    expect(find.text('More colors'), findsNothing);
+    expect(find.text('Pick from design'), findsNothing);
+
+    final standardColors = tester.widget<Wrap>(
+      find.byKey(const ValueKey('designer-color-standard-palette')),
+    );
+    expect(standardColors.children.length, 24);
+
+    final palette = tester.widget<GridView>(
+      find.byKey(const ValueKey('designer-color-palette')),
+    );
+    expect(
+      (palette.gridDelegate as SliverGridDelegateWithFixedCrossAxisCount)
+          .crossAxisCount,
+      greaterThanOrEqualTo(9),
+    );
+    expect(
+      (palette.childrenDelegate as SliverChildListDelegate).children.length,
+      126,
+    );
+    expect(tester.takeException(), isNull);
+  });
 
   testWidgets('HEX input validation gates apply and apply commits the draft', (
     tester,
@@ -149,7 +180,7 @@ void main() {
     );
     await tester.tap(find.byKey(const ValueKey('designer-color-cancel')));
     await tester.pump();
-    expect(find.textContaining('#123456'), findsOneWidget);
+    expect(find.bySemanticsLabel('Select color #123456'), findsOneWidget);
   });
 
   testWidgets(
@@ -295,9 +326,6 @@ class _PickerHarnessState extends State<_PickerHarness> {
 
   List<String> get _visibleRecentColors =>
       _recentColorsCleared ? const [] : widget.recentColors;
-  String get _automaticHex => _visibleRecentColors.isEmpty
-      ? widget.currentHex
-      : _visibleRecentColors.first;
 
   @override
   void dispose() {
@@ -318,9 +346,8 @@ class _PickerHarnessState extends State<_PickerHarness> {
     home: Scaffold(
       body: Center(
         child: DesignerColorPickerPanel(
+          title: 'Text color',
           draftHex: _draftHex,
-          automaticHex: _automaticHex,
-          automaticUsesFallback: _visibleRecentColors.isEmpty,
           recentColors: _visibleRecentColors,
           recentColorsCleared: _recentColorsCleared,
           hexController: _hexController,
@@ -328,7 +355,7 @@ class _PickerHarnessState extends State<_PickerHarness> {
           canApply:
               _error == null &&
               normalizeDesignerHex(_hexController.text) != null,
-          onAutomatic: () => _select(_automaticHex),
+          canClear: false,
           onSelectColor: _select,
           onHexChanged: (raw) {
             final normalized = normalizeDesignerHex(raw);
@@ -349,6 +376,7 @@ class _PickerHarnessState extends State<_PickerHarness> {
             setState(() => _recentColorsCleared = false);
             widget.onCancelled?.call();
           },
+          onClearColor: () {},
         ),
       ),
     ),

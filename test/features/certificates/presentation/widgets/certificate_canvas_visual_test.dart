@@ -3,6 +3,7 @@ import 'dart:typed_data';
 import 'dart:ui' as ui;
 
 import 'package:certificate_crypto/certificate_crypto.dart';
+import 'package:certificate_studio/features/certificates/domain/utils/certificate_field_geometry.dart';
 import 'package:certificate_studio/features/certificates/presentation/widgets/certificate_canvas_visual.dart';
 import 'package:certificate_studio/features/templates/data/services/template_image_dimensions.dart';
 import 'package:flutter/material.dart';

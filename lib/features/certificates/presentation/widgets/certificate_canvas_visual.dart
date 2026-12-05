@@ -9,6 +9,11 @@ import 'package:flutter/rendering.dart';
 import 'package:flutter/services.dart';
 import 'package:zxing2/qrcode.dart';
 
+import '../../../../shared/themes/app_spacing.dart';
+import '../../domain/utils/certificate_field_geometry.dart';
+import '../../domain/utils/certificate_field_layer_order.dart';
+import '../../domain/utils/certificate_text_case.dart';
+
 /// Interchangeable implementations for the certificate field visual.
 abstract interface class CertificateCanvasFieldRenderer {
   Widget render(CertificateCanvasField field);
@@ -41,10 +46,16 @@ class CertificateCanvasField extends StatelessWidget {
     required this.fontFamilies,
     required this.fontSize,
     required this.color,
+    this.textBackgroundColor,
+    this.cardBackgroundColor,
     required this.alignment,
+    this.verticalAlignment = 'center',
     required this.direction,
     required this.bold,
     required this.italic,
+    this.underline = false,
+    this.strikethrough = false,
+    this.textCase = 'none',
     this.qr = false,
     this.qrPayload = 'certificate-studio-preview',
     this.qrSize = 96,
@@ -59,10 +70,16 @@ class CertificateCanvasField extends StatelessWidget {
   final List<String> fontFamilies;
   final double fontSize;
   final String color;
+  final String? textBackgroundColor;
+  final String? cardBackgroundColor;
   final String alignment;
+  final String verticalAlignment;
   final TextDirection direction;
   final bool bold;
   final bool italic;
+  final bool underline;
+  final bool strikethrough;
+  final String textCase;
   final bool qr;
   final String qrPayload;
   final double qrSize;
@@ -70,18 +87,29 @@ class CertificateCanvasField extends StatelessWidget {
   final Color selectionColor;
   final Color selectionBorderColor;
 
+  Alignment get _fieldAlignment => Alignment(
+    switch (alignment) {
+      'center' => 0,
+      'right' => 1,
+      _ => -1,
+    },
+    switch (verticalAlignment) {
+      'top' => -1,
+      'bottom' => 1,
+      _ => 0,
+    },
+  );
+
   @override
   Widget build(BuildContext context) => Container(
-    alignment: switch (alignment) {
-      'center' => Alignment.center,
-      'right' => Alignment.centerRight,
-      _ => Alignment.centerLeft,
-    },
+    alignment: _fieldAlignment,
     padding: const EdgeInsets.symmetric(horizontal: 10),
     decoration: BoxDecoration(
-      color: selected
-          ? selectionColor.withValues(alpha: .45)
-          : Colors.transparent,
+      color: cardBackgroundColor == null
+          ? (selected
+                ? selectionColor.withValues(alpha: .45)
+                : Colors.transparent)
+          : _certificateColor(cardBackgroundColor!),
       border: Border.all(
         color: selected ? selectionBorderColor : Colors.transparent,
         width: 2,
@@ -91,24 +119,39 @@ class CertificateCanvasField extends StatelessWidget {
         ? Center(
             child: CertificateQrCode(payload: qrPayload, size: qrSize),
           )
-        : Text(
-            text,
-            maxLines: 3,
-            overflow: TextOverflow.clip,
-            textDirection: direction,
-            style: TextStyle(
-              fontFamily: fontFamily,
-              fontFamilyFallback: [
-                ...fontFamilies.where((family) => family != fontFamily),
-                'Noto Naskh Arabic',
-                'Noto Sans Arabic',
-                'Arial',
-              ],
-              fontSize: fontSize,
-              color: _certificateColor(color),
-              decoration: TextDecoration.none,
-              fontWeight: bold ? FontWeight.bold : FontWeight.normal,
-              fontStyle: italic ? FontStyle.italic : FontStyle.normal,
+        : Container(
+            color: textBackgroundColor == null
+                ? Colors.transparent
+                : _certificateColor(textBackgroundColor!),
+            padding: const EdgeInsets.symmetric(horizontal: AppSpacing.xxs),
+            child: Text(
+              applyCertificateTextCase(text, textCase),
+              maxLines: 3,
+              overflow: TextOverflow.clip,
+              textAlign: switch (alignment) {
+                'center' => TextAlign.center,
+                'right' => TextAlign.right,
+                'justify' => TextAlign.justify,
+                _ => TextAlign.left,
+              },
+              textDirection: direction,
+              style: TextStyle(
+                fontFamily: fontFamily,
+                fontFamilyFallback: [
+                  ...fontFamilies.where((family) => family != fontFamily),
+                  'Noto Naskh Arabic',
+                  'Noto Sans Arabic',
+                  'Arial',
+                ],
+                fontSize: fontSize,
+                color: _certificateColor(color),
+                decoration: _certificateTextDecoration(
+                  underline,
+                  strikethrough,
+                ),
+                fontWeight: bold ? FontWeight.bold : FontWeight.normal,
+                fontStyle: italic ? FontStyle.italic : FontStyle.normal,
+              ),
             ),
           ),
   );
@@ -121,16 +164,14 @@ class _LegacyCertificateCanvasField extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) => Container(
-    alignment: switch (field.alignment) {
-      'center' => Alignment.center,
-      'right' => Alignment.centerRight,
-      _ => Alignment.centerLeft,
-    },
+    alignment: field._fieldAlignment,
     padding: const EdgeInsets.symmetric(horizontal: 10),
     decoration: BoxDecoration(
-      color: field.selected
-          ? field.selectionColor.withValues(alpha: .45)
-          : Colors.transparent,
+      color: field.cardBackgroundColor == null
+          ? (field.selected
+                ? field.selectionColor.withValues(alpha: .45)
+                : Colors.transparent)
+          : _legacyCertificateColor(field.cardBackgroundColor!),
       border: Border.all(
         color: field.selected ? field.selectionBorderColor : Colors.transparent,
         width: 2,
@@ -138,29 +179,56 @@ class _LegacyCertificateCanvasField extends StatelessWidget {
     ),
     child: field.qr
         ? const Center(child: Icon(Icons.qr_code_2, size: 96))
-        : Text(
-            field.text,
-            maxLines: 3,
-            overflow: TextOverflow.clip,
-            textDirection: field.direction,
-            style: TextStyle(
-              fontFamily: field.fontFamily,
-              fontFamilyFallback: [
-                ...field.fontFamilies.where(
-                  (family) => family != field.fontFamily,
+        : Container(
+            color: field.textBackgroundColor == null
+                ? Colors.transparent
+                : _legacyCertificateColor(field.textBackgroundColor!),
+            padding: const EdgeInsets.symmetric(horizontal: AppSpacing.xxs),
+            child: Text(
+              applyCertificateTextCase(field.text, field.textCase),
+              maxLines: 3,
+              overflow: TextOverflow.clip,
+              textAlign: switch (field.alignment) {
+                'center' => TextAlign.center,
+                'right' => TextAlign.right,
+                'justify' => TextAlign.justify,
+                _ => TextAlign.left,
+              },
+              textDirection: field.direction,
+              style: TextStyle(
+                fontFamily: field.fontFamily,
+                fontFamilyFallback: [
+                  ...field.fontFamilies.where(
+                    (family) => family != field.fontFamily,
+                  ),
+                  'Noto Naskh Arabic',
+                  'Noto Sans Arabic',
+                  'Arial',
+                ],
+                fontSize: field.fontSize,
+                color: _legacyCertificateColor(field.color),
+                decoration: _certificateTextDecoration(
+                  field.underline,
+                  field.strikethrough,
                 ),
-                'Noto Naskh Arabic',
-                'Noto Sans Arabic',
-                'Arial',
-              ],
-              fontSize: field.fontSize,
-              color: _legacyCertificateColor(field.color),
-              decoration: TextDecoration.none,
-              fontWeight: field.bold ? FontWeight.bold : FontWeight.normal,
-              fontStyle: field.italic ? FontStyle.italic : FontStyle.normal,
+                fontWeight: field.bold ? FontWeight.bold : FontWeight.normal,
+                fontStyle: field.italic ? FontStyle.italic : FontStyle.normal,
+              ),
             ),
           ),
   );
+}
+
+TextDecoration _certificateTextDecoration(bool underline, bool strikethrough) {
+  if (underline && strikethrough) {
+    return TextDecoration.combine([
+      TextDecoration.underline,
+      TextDecoration.lineThrough,
+    ]);
+  }
+  if (underline) return TextDecoration.underline;
+  if (strikethrough) return TextDecoration.lineThrough;
+  return TextDecoration.none;
 }
 
 Color _legacyCertificateColor(String value) {
@@ -288,7 +356,7 @@ class CertificateCanvasExportView extends StatelessWidget {
                     gaplessPlayback: true,
                   ),
           ),
-          for (final field in fields)
+          for (final field in sortCertificateFieldsByLayerOrder(fields))
             if (_fieldIsVisible(field))
               _exportField(field, width, height, qrPayload),
         ],
@@ -327,7 +395,11 @@ class CertificateCanvasExportView extends StatelessWidget {
           fontFamilies: fontFamilies,
           fontSize: _number(style['font_size'], 28),
           color: style['color']?.toString() ?? '#20332B',
+          textBackgroundColor: style['text_background_color']?.toString(),
+          cardBackgroundColor: style['card_background_color']?.toString(),
           alignment: style['alignment']?.toString() ?? 'left',
+          verticalAlignment:
+              style['vertical_alignment']?.toString() ?? 'center',
           direction: style['direction'] == 'rtl'
               ? TextDirection.rtl
               : TextDirection.ltr,
@@ -519,7 +591,6 @@ double _number(Object? value, double fallback) =>
 const double certificateQrMaxImageSide = 6000;
 const double certificateQrMinimumPixelsPerModule = 3;
 const int certificateQrQuietZoneModules = 8;
-const double certificateQrFieldPadding = 20;
 
 // The designer uses this conservative reference QR to prevent users from
 // shrinking a field below the size needed by typical signed verification data.
@@ -553,11 +624,19 @@ double certificateCapturePixelRatio({
 }) {
   final baseline = 300 / templateDpi.clamp(1, 1200).toDouble();
   Map<String, Object?>? qrField;
-  for (final field in fields) {
+  var smallestQrFieldSize = double.infinity;
+  for (final field in sortCertificateFieldsByLayerOrder(fields)) {
     final style = _jsonMap(field['style_json']);
     if (style['kind'] == 'qr' && style['visible'] != false) {
-      qrField = field;
-      break;
+      final position = _jsonMap(field['position_json']);
+      final fieldSize = math.min(
+        _number(position['width'], 220),
+        _number(position['height'], 220),
+      );
+      if (fieldSize < smallestQrFieldSize) {
+        qrField = field;
+        smallestQrFieldSize = fieldSize;
+      }
     }
   }
   if (qrField == null) return baseline;
@@ -594,6 +673,7 @@ double certificateCapturePixelRatio({
 
 Color _certificateColor(String value) {
   final hex = value.replaceFirst('#', '');
-  final parsed = int.tryParse('FF$hex', radix: 16);
+  final normalized = hex.length == 8 ? hex : 'FF$hex';
+  final parsed = int.tryParse(normalized, radix: 16);
   return Color(parsed ?? 0xFF20332B);
 }

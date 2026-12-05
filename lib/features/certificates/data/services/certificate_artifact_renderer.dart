@@ -8,6 +8,10 @@ import 'package:pdf/pdf.dart';
 import 'package:pdf/widgets.dart' as pw;
 import 'package:zxing2/qrcode.dart';
 
+import '../../domain/utils/certificate_field_geometry.dart';
+import '../../domain/utils/certificate_field_layer_order.dart';
+import '../../domain/utils/certificate_text_case.dart';
+
 class CertificateArtifactRenderer {
   /// Appends the same portable verification record used by the PDF artifact
   /// to a PNG byte stream. PNG decoders ignore trailing bytes, while the
@@ -27,14 +31,20 @@ class CertificateArtifactRenderer {
   }) {
     final canvas = img.decodeImage(Uint8List.fromList(imageBytes));
     if (canvas == null) return imageBytes;
+    final sortedFields = _sortedFields(fields);
     Map<String, Object?>? qrField;
-    for (final field in fields) {
+    var qrFieldIndex = -1;
+    for (var index = 0; index < sortedFields.length; index++) {
+      final field = sortedFields[index];
       if (_fieldIsVisible(field) && _isQrField(field)) {
         qrField = field;
-        break;
+        qrFieldIndex = index;
       }
     }
     if (qrField == null) return imageBytes;
+    if (sortedFields.skip(qrFieldIndex + 1).any(_fieldIsVisible)) {
+      return imageBytes;
+    }
 
     final canvasWidth = _number(template['width'], 1000);
     final canvasHeight = _number(template['height'], 700);
@@ -43,7 +53,10 @@ class CertificateArtifactRenderer {
     final fieldY = _number(position['y'], 0);
     final fieldWidth = _number(position['width'], 220);
     final fieldHeight = _number(position['height'], 220);
-    final qrLogicalSize = math.max(1.0, math.min(fieldWidth, fieldHeight) - 20);
+    final qrLogicalSize = math.max(
+      1.0,
+      math.min(fieldWidth, fieldHeight) - certificateQrFieldPadding,
+    );
     final scaleX = canvas.width / canvasWidth;
     final scaleY = canvas.height / canvasHeight;
     final qrScale = math.min(scaleX, scaleY);
@@ -133,10 +146,6 @@ class CertificateArtifactRenderer {
     // sizes, padding, and margins instead of being reprojected onto the image.
     final pageWidth = canvasWidth / dpi * 72;
     final pageHeight = canvasHeight / dpi * 72;
-    final visibleQrFields = fields.where(
-      (field) => _fieldIsVisible(field) && _isQrField(field),
-    );
-    final qrField = visibleQrFields.isEmpty ? null : visibleQrFields.first;
     document.addPage(
       pw.Page(
         pageFormat: PdfPageFormat(pageWidth, pageHeight),
@@ -147,22 +156,32 @@ class CertificateArtifactRenderer {
               pw.Positioned.fill(
                 child: pw.Image(background, fit: pw.BoxFit.contain),
               ),
-            for (final field in fields)
-              if (_fieldIsVisible(field) && !_isQrField(field))
-                _pdfField(
-                  values,
-                  field,
-                  canvasWidth,
-                  canvasHeight,
-                  pageWidth,
-                  pageHeight,
-                  fonts,
-                  defaultFont,
-                ),
-            if (qrField != null || !fields.any(_isQrField))
+            for (final field in _sortedFields(fields))
+              if (_fieldIsVisible(field))
+                if (_isQrField(field))
+                  _pdfQrField(
+                    encodeVerificationQrPayload(record),
+                    field,
+                    canvasWidth,
+                    canvasHeight,
+                    pageWidth,
+                    pageHeight,
+                  )
+                else
+                  _pdfField(
+                    values,
+                    field,
+                    canvasWidth,
+                    canvasHeight,
+                    pageWidth,
+                    pageHeight,
+                    fonts,
+                    defaultFont,
+                  ),
+            if (!fields.any(_isQrField))
               _pdfQrField(
                 encodeVerificationQrPayload(record),
-                qrField,
+                null,
                 canvasWidth,
                 canvasHeight,
                 pageWidth,
@@ -187,44 +206,61 @@ class CertificateArtifactRenderer {
     final designHeight = _number(template['height'], 1100);
     final logicalWidth = designWidth.round();
     final logicalHeight = designHeight.round();
-    final visibleQrFields = fields.where(
-      (field) => _fieldIsVisible(field) && _isQrField(field),
-    );
-    final qrField = visibleQrFields.isEmpty ? null : visibleQrFields.first;
-    final qrPosition = qrField == null
-        ? <String, dynamic>{}
-        : _jsonMap(qrField['position_json']);
-    final fieldWidth = _number(qrPosition['width'], 220);
-    final fieldHeight = _number(qrPosition['height'], 220);
-    final qrLogicalSize = qrField == null
-        ? math.min(220.0, math.min(designWidth, designHeight) - 32)
-        : math.max(1.0, math.min(fieldWidth, fieldHeight) - 20);
+    final sortedFields = _sortedFields(fields);
+    final visibleQrFields = sortedFields
+        .where((field) => _fieldIsVisible(field) && _isQrField(field))
+        .toList();
+    final hasQrField = fields.any(_isQrField);
+    final fallbackQrLogicalSize = math
+        .max(1.0, math.min(220.0, math.min(designWidth, designHeight) - 32))
+        .toDouble();
+    final visibleQrSizes = [
+      for (final field in visibleQrFields)
+        math
+            .max(
+              1.0,
+              math.min(
+                    _number(_jsonMap(field['position_json'])['width'], 220),
+                    _number(_jsonMap(field['position_json'])['height'], 220),
+                  ) -
+                  certificateQrFieldPadding,
+            )
+            .toDouble(),
+    ];
+    final qrLogicalSize = visibleQrSizes.isEmpty
+        ? (hasQrField ? null : fallbackQrLogicalSize)
+        : visibleQrSizes.reduce((left, right) => math.min(left, right));
     final qrPayload = encodeVerificationQrPayload(record);
-    final qrMatrixWidth = Encoder.encode(
-      qrPayload,
-      ErrorCorrectionLevel.l,
-    ).matrix!.width;
-    const quietZoneModules = 8;
-    const minimumPixelsPerModule = 3.0;
-    final qrRequiredScale =
-        (qrMatrixWidth + quietZoneModules) *
-        minimumPixelsPerModule /
-        qrLogicalSize;
-    const maxImageSide = 6000.0;
-    final maxPixelRatio = maxImageSide / math.max(designWidth, designHeight);
-    if (qrRequiredScale > maxPixelRatio) {
-      final minimumFieldSize =
-          ((qrMatrixWidth + quietZoneModules) *
-                      minimumPixelsPerModule /
-                      maxPixelRatio +
-                  20)
-              .ceil();
-      throw StateError(
-        'QR code is too small for a scan-safe PNG export. Increase the QR '
-        'field to at least $minimumFieldSize canvas units.',
-      );
+    var scale = 2.0;
+    if (qrLogicalSize != null) {
+      final qrMatrixWidth = Encoder.encode(
+        qrPayload,
+        ErrorCorrectionLevel.l,
+      ).matrix!.width;
+      const quietZoneModules = 8;
+      const minimumPixelsPerModule = 3.0;
+      final qrRequiredScale =
+          (qrMatrixWidth + quietZoneModules) *
+          minimumPixelsPerModule /
+          qrLogicalSize;
+      const maxImageSide = 6000.0;
+      final maxPixelRatio = maxImageSide / math.max(designWidth, designHeight);
+      if (qrRequiredScale > maxPixelRatio) {
+        final minimumFieldSize =
+            ((qrMatrixWidth + quietZoneModules) *
+                        minimumPixelsPerModule /
+                        maxPixelRatio +
+                    certificateQrFieldPadding)
+                .ceil();
+        throw StateError(
+          'QR code is too small for a scan-safe PNG export. Increase the QR '
+          'field to at least $minimumFieldSize canvas units.',
+        );
+      }
+      scale = math
+          .min(math.max(2.0, qrRequiredScale), maxPixelRatio)
+          .toDouble();
     }
-    final scale = math.min(math.max(2.0, qrRequiredScale), maxPixelRatio);
     var canvas = img.Image(width: logicalWidth, height: logicalHeight);
     img.fill(canvas, color: img.ColorRgb8(250, 247, 240));
     final source = templateBytes == null
@@ -277,39 +313,115 @@ class CertificateArtifactRenderer {
       );
     }
     final logicalScale = canvas.width / logicalWidth;
-    for (final field in fields) {
-      if (!_fieldIsVisible(field) || _isQrField(field)) continue;
+    for (final field in sortedFields) {
+      if (!_fieldIsVisible(field)) continue;
       final position = _jsonMap(field['position_json']);
       final style = _jsonMap(field['style_json']);
-      final text = _fieldText(values, field);
-      if (text.isEmpty) continue;
+      final isQrField = _isQrField(field);
+      final logicalFieldWidth = _number(
+        position['width'],
+        isQrField ? 220 : 420,
+      );
+      final logicalFieldHeight = _number(
+        position['height'],
+        isQrField ? 220 : 64,
+      );
       final x = (_number(position['x'], 0) * logicalScale).round();
       final y = (_number(position['y'], 0) * logicalScale).round();
-      img.drawString(
-        canvas,
-        text,
-        font: _bitmapFont(_number(style['font_size'], 24) * logicalScale),
+      final fieldWidth = (logicalFieldWidth * logicalScale).round();
+      final fieldHeight = (logicalFieldHeight * logicalScale).round();
+      if (style['card_background_color'] is String) {
+        img.fillRect(
+          canvas,
+          x1: x,
+          y1: y,
+          x2: x + fieldWidth - 1,
+          y2: y + fieldHeight - 1,
+          color: _imageColor(style['card_background_color'] as String),
+        );
+      }
+      if (isQrField) {
+        final qrFieldSize = math
+            .max(
+              1.0,
+              math.min(logicalFieldWidth, logicalFieldHeight) -
+                  certificateQrFieldPadding,
+            )
+            .toDouble();
+        final qrSize = math
+            .max(1, (qrFieldSize * logicalScale).round())
+            .toInt();
+        final qrX =
+            (_number(position['x'], 0) +
+                (logicalFieldWidth - qrFieldSize) / 2) *
+            logicalScale;
+        final qrY =
+            (_number(position['y'], 0) +
+                (logicalFieldHeight - qrFieldSize) / 2) *
+            logicalScale;
+        _drawQr(
+          canvas,
+          qrPayload,
+          x: qrX.round(),
+          y: qrY.round(),
+          size: qrSize,
+        );
+        continue;
+      }
+
+      final text = applyCertificateTextCase(
+        _fieldText(values, field),
+        style['text_case']?.toString() ?? 'none',
+      );
+      if (text.isEmpty) continue;
+      final font = _bitmapFont(_number(style['font_size'], 24) * logicalScale);
+      final rawColor = style['color']?.toString() ?? '#20332B';
+      final textIsTransparent = RegExp(
+        r'^#?00[0-9a-fA-F]{6}$',
+      ).hasMatch(rawColor);
+      final color = _imageColor(rawColor);
+      final maxLines = math
+          .max(1, math.min(3, fieldHeight ~/ math.max(1, font.lineHeight)))
+          .toInt();
+      final textBackground = style['text_background_color'];
+      _drawBitmapText(
+        canvas: canvas,
+        text: text,
+        font: font,
         x: x,
         y: y,
-        color: _imageColor(style['color'] as String?),
+        width: fieldWidth,
+        height: fieldHeight,
+        maxLines: maxLines,
+        alignment: style['alignment']?.toString() ?? 'left',
+        verticalAlignment: style['vertical_alignment']?.toString() ?? 'center',
+        drawText: !textIsTransparent,
+        color: color,
+        underline: style['underline'] == true,
+        strikethrough: style['strikethrough'] == true,
+        backgroundColor: textBackground is String
+            ? _imageColor(textBackground)
+            : null,
       );
     }
-    final qrSize = math.max(1, (qrLogicalSize * logicalScale).round()).toInt();
-    final qrX = qrField == null
-        ? canvas.width - qrSize - (32 * logicalScale).round()
-        : ((_number(qrPosition['x'], 0) + (fieldWidth - qrLogicalSize) / 2) *
-                  logicalScale)
-              .round();
-    final qrY = qrField == null
-        ? canvas.height - qrSize - (32 * logicalScale).round()
-        : ((_number(qrPosition['y'], 0) + (fieldHeight - qrLogicalSize) / 2) *
-                  logicalScale)
-              .round();
-    if (qrField != null || !fields.any(_isQrField)) {
-      _drawQr(canvas, qrPayload, x: qrX, y: qrY, size: qrSize);
+    if (!hasQrField) {
+      final qrSize = math
+          .max(1, (fallbackQrLogicalSize * logicalScale).round())
+          .toInt();
+      _drawQr(
+        canvas,
+        qrPayload,
+        x: canvas.width - qrSize - (32 * logicalScale).round(),
+        y: canvas.height - qrSize - (32 * logicalScale).round(),
+        size: qrSize,
+      );
     }
     return [...img.encodePng(canvas), ...utf8.encode(_embeddedMarker(record))];
   }
+
+  static List<Map<String, Object?>> _sortedFields(
+    List<Map<String, Object?>> fields,
+  ) => sortCertificateFieldsByLayerOrder(fields);
 
   static bool _isQrField(Map<String, Object?> field) =>
       _jsonMap(field['style_json'])['kind'] == 'qr';
@@ -372,6 +484,7 @@ class CertificateArtifactRenderer {
       );
     }
     final position = _jsonMap(field['position_json']);
+    final style = _jsonMap(field['style_json']);
     final x = _number(position['x'], 0) / canvasWidth * pageWidth;
     final y = _number(position['y'], 0) / canvasHeight * pageHeight;
     final width = _number(position['width'], 220) / canvasWidth * pageWidth;
@@ -380,8 +493,8 @@ class CertificateArtifactRenderer {
         .max(
           1.0,
           math.min(
-            width - 20 / canvasWidth * pageWidth,
-            height - 20 / canvasHeight * pageHeight,
+            width - certificateQrFieldPadding / canvasWidth * pageWidth,
+            height - certificateQrFieldPadding / canvasHeight * pageHeight,
           ),
         )
         .toDouble();
@@ -391,7 +504,12 @@ class CertificateArtifactRenderer {
       child: pw.SizedBox(
         width: width,
         height: height,
-        child: pw.Center(child: _qrWidget(payload, qrSize)),
+        child: pw.Container(
+          color: style['card_background_color'] is String
+              ? _pdfColor(style['card_background_color'] as String)
+              : null,
+          child: pw.Center(child: _qrWidget(payload, qrSize)),
+        ),
       ),
     );
   }
@@ -494,7 +612,10 @@ class CertificateArtifactRenderer {
     final font = requestedFamily == null || requestedFamily.isEmpty
         ? defaultFont
         : fonts[requestedFamily] ?? defaultFont;
-    final text = _fieldText(values, field);
+    final text = applyCertificateTextCase(
+      _fieldText(values, field),
+      style['text_case']?.toString() ?? 'none',
+    );
     final x = _number(position['x'], 0) / canvasWidth * pageWidth;
     final y = _number(position['y'], 0) / canvasHeight * pageHeight;
     final width = _number(position['width'], 420) / canvasWidth * pageWidth;
@@ -502,12 +623,25 @@ class CertificateArtifactRenderer {
     final alignment = switch (style['alignment']) {
       'center' => pw.TextAlign.center,
       'right' => pw.TextAlign.right,
+      'justify' => pw.TextAlign.justify,
       _ => pw.TextAlign.left,
     };
-    final boxAlignment = switch (style['alignment']) {
-      'center' => pw.Alignment.center,
-      'right' => pw.Alignment.centerRight,
-      _ => pw.Alignment.centerLeft,
+    final boxAlignment = switch (style['vertical_alignment']) {
+      'top' => switch (style['alignment']) {
+        'center' => pw.Alignment.topCenter,
+        'right' => pw.Alignment.topRight,
+        _ => pw.Alignment.topLeft,
+      },
+      'bottom' => switch (style['alignment']) {
+        'center' => pw.Alignment.bottomCenter,
+        'right' => pw.Alignment.bottomRight,
+        _ => pw.Alignment.bottomLeft,
+      },
+      _ => switch (style['alignment']) {
+        'center' => pw.Alignment.center,
+        'right' => pw.Alignment.centerRight,
+        _ => pw.Alignment.centerLeft,
+      },
     };
     // Keep an explicit designer direction authoritative. When it is left at
     // the default, detect common RTL scripts so multilingual fields lay out
@@ -531,6 +665,10 @@ class CertificateArtifactRenderer {
       fontStyle: style['italic'] == true
           ? pw.FontStyle.italic
           : pw.FontStyle.normal,
+      decoration: _pdfTextDecoration(
+        style['underline'] == true,
+        style['strikethrough'] == true,
+      ),
     );
     // The designer uses 10 logical canvas pixels of horizontal padding and at
     // most three clipped lines. Convert the padding from the same canvas scale.
@@ -541,24 +679,236 @@ class CertificateArtifactRenderer {
       child: pw.SizedBox(
         width: width,
         height: height,
-        child: pw.Padding(
-          padding: pw.EdgeInsets.symmetric(horizontal: fieldPadding),
-          child: pw.Align(
-            alignment: boxAlignment,
-            child: pw.Directionality(
-              textDirection: direction,
-              child: pw.Text(
-                _pdfText(text),
-                textAlign: alignment,
-                maxLines: 3,
-                overflow: pw.TextOverflow.clip,
-                style: textStyle,
+        child: pw.Container(
+          color: style['card_background_color'] is String
+              ? _pdfColor(style['card_background_color'] as String)
+              : null,
+          child: pw.Padding(
+            padding: pw.EdgeInsets.symmetric(horizontal: fieldPadding),
+            child: pw.Align(
+              alignment: boxAlignment,
+              child: pw.Container(
+                color: style['text_background_color'] is String
+                    ? _pdfColor(style['text_background_color'] as String)
+                    : null,
+                child: pw.Directionality(
+                  textDirection: direction,
+                  child: pw.Text(
+                    _pdfText(text),
+                    textAlign: alignment,
+                    maxLines: 3,
+                    overflow: pw.TextOverflow.clip,
+                    style: textStyle,
+                  ),
+                ),
               ),
             ),
           ),
         ),
       ),
     );
+  }
+
+  static void _drawBitmapText({
+    required img.Image canvas,
+    required String text,
+    required img.BitmapFont font,
+    required int x,
+    required int y,
+    required int width,
+    required int height,
+    required int maxLines,
+    required String alignment,
+    required String verticalAlignment,
+    required bool drawText,
+    required img.Color color,
+    required bool underline,
+    required bool strikethrough,
+    img.Color? backgroundColor,
+  }) {
+    final availableWidth = math.max(1, width).toInt();
+    final lineHeight = math.max(1, font.lineHeight).toInt();
+    final wrappedLines = <String>[];
+    final paragraphLastLineIndices = <int>{};
+    for (final paragraph in text.split('\n')) {
+      final words = paragraph.trim().isEmpty
+          ? const <String>[]
+          : paragraph.trim().split(RegExp(r'\s+'));
+      final lines = <String>[];
+      var current = '';
+      for (final word in words) {
+        final candidate = current.isEmpty ? word : '$current $word';
+        if (current.isNotEmpty &&
+            _bitmapTextWidth(font, candidate) > availableWidth) {
+          lines.add(current);
+          current = word;
+        } else {
+          current = candidate;
+        }
+      }
+      if (current.isNotEmpty || lines.isEmpty) lines.add(current);
+      for (var index = 0; index < lines.length; index++) {
+        if (wrappedLines.length >= maxLines) break;
+        wrappedLines.add(lines[index]);
+        if (index == lines.length - 1) {
+          paragraphLastLineIndices.add(wrappedLines.length - 1);
+        }
+      }
+      if (wrappedLines.length >= maxLines) break;
+    }
+    final textHeight = wrappedLines.length * lineHeight;
+    final verticalOffset = switch (verticalAlignment) {
+      'top' => 0,
+      'bottom' => math.max(0, height - textHeight).toInt(),
+      _ => math.max(0, (height - textHeight) ~/ 2).toInt(),
+    };
+
+    for (var index = 0; index < wrappedLines.length; index++) {
+      final line = wrappedLines[index];
+      final lineWidth = _bitmapTextWidth(font, line);
+      final lineX = switch (alignment) {
+        'center' => x + math.max(0, (availableWidth - lineWidth) ~/ 2).toInt(),
+        'right' => x + math.max(0, availableWidth - lineWidth).toInt(),
+        _ => x,
+      };
+      final lineY = y + verticalOffset + index * lineHeight;
+      final shouldJustify =
+          alignment == 'justify' && !paragraphLastLineIndices.contains(index);
+      final decorationWidth = shouldJustify && line.contains(' ')
+          ? availableWidth
+          : lineWidth;
+      if (backgroundColor != null && line.isNotEmpty && decorationWidth > 0) {
+        final left = math.max(lineX, x);
+        final right = math.min(
+          lineX + decorationWidth - 1,
+          x + availableWidth - 1,
+        );
+        final top = math.max(lineY, y);
+        final bottom = math.min(
+          lineY + lineHeight - 1,
+          y + math.max(1, height) - 1,
+        );
+        if (right >= left &&
+            bottom >= top &&
+            right >= 0 &&
+            bottom >= 0 &&
+            left < canvas.width &&
+            top < canvas.height) {
+          img.fillRect(
+            canvas,
+            x1: left.clamp(0, canvas.width - 1).toInt(),
+            y1: top.clamp(0, canvas.height - 1).toInt(),
+            x2: right.clamp(0, canvas.width - 1).toInt(),
+            y2: bottom.clamp(0, canvas.height - 1).toInt(),
+            color: backgroundColor,
+          );
+        }
+      }
+      if (drawText && shouldJustify) {
+        final lineWords = line
+            .split(' ')
+            .where((word) => word.isNotEmpty)
+            .toList();
+        final gaps = lineWords.length - 1;
+        if (gaps > 0) {
+          final spaceWidth = _bitmapTextWidth(font, ' ');
+          final wordsWidth = lineWords.fold<int>(
+            0,
+            (total, word) => total + _bitmapTextWidth(font, word),
+          );
+          final extra = math
+              .max(0, availableWidth - wordsWidth - spaceWidth * gaps)
+              .toInt();
+          var cursor = x;
+          for (var wordIndex = 0; wordIndex < lineWords.length; wordIndex++) {
+            final word = lineWords[wordIndex];
+            img.drawString(
+              canvas,
+              word,
+              font: font,
+              x: cursor,
+              y: lineY,
+              color: color,
+            );
+            cursor += _bitmapTextWidth(font, word);
+            if (wordIndex < gaps) {
+              cursor += spaceWidth + extra ~/ gaps;
+              if (wordIndex < extra % gaps) cursor++;
+            }
+          }
+        } else {
+          img.drawString(
+            canvas,
+            line,
+            font: font,
+            x: lineX,
+            y: lineY,
+            color: color,
+          );
+        }
+      } else if (drawText) {
+        img.drawString(
+          canvas,
+          line,
+          font: font,
+          x: lineX,
+          y: lineY,
+          color: color,
+        );
+      }
+      if (drawText && underline) {
+        final decorationY = lineY + font.base;
+        img.drawLine(
+          canvas,
+          x1: lineX,
+          y1: decorationY,
+          x2: lineX + decorationWidth,
+          y2: decorationY,
+          color: color,
+        );
+      }
+      if (drawText && strikethrough) {
+        final decorationY = lineY + font.base ~/ 2;
+        img.drawLine(
+          canvas,
+          x1: lineX,
+          y1: decorationY,
+          x2: lineX + decorationWidth,
+          y2: decorationY,
+          color: color,
+        );
+      }
+    }
+  }
+
+  static int _bitmapTextWidth(img.BitmapFont font, String text) {
+    var width = 0;
+    var previous = 0;
+    var hasPrevious = false;
+    for (final codePoint in text.runes) {
+      if (hasPrevious) {
+        width += font.kernings[previous]?[codePoint] ?? 0;
+      }
+      width += font.characters[codePoint]?.xAdvance ?? font.base ~/ 2;
+      previous = codePoint;
+      hasPrevious = true;
+    }
+    return width;
+  }
+
+  static pw.TextDecoration _pdfTextDecoration(
+    bool underline,
+    bool strikethrough,
+  ) {
+    if (underline && strikethrough) {
+      return pw.TextDecoration.combine([
+        pw.TextDecoration.underline,
+        pw.TextDecoration.lineThrough,
+      ]);
+    }
+    if (underline) return pw.TextDecoration.underline;
+    if (strikethrough) return pw.TextDecoration.lineThrough;
+    return pw.TextDecoration.none;
   }
 
   static bool _fieldIsVisible(Map<String, Object?> field) =>

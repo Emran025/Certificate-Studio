@@ -14,6 +14,8 @@ class _CertificateDesignerScreenState extends State<CertificateDesignerScreen>
   bool _isPopping = false;
   bool _fontSizeEditing = false;
   bool _fontSizeUndoCaptured = false;
+  bool _elementsPanelHidden = false;
+  bool _propertiesPanelHidden = false;
   Offset? _alignmentGuideCenter;
   bool _isFieldSnapped = false;
   bool _snapAxisX = false;
@@ -22,12 +24,9 @@ class _CertificateDesignerScreenState extends State<CertificateDesignerScreen>
   bool _isPickingCanvasColor = false;
   Completer<String?>? _canvasColorPickCompleter;
   final GlobalKey<ScaffoldState> _scaffoldKey = GlobalKey<ScaffoldState>();
-  final GlobalKey _propertiesDrawerKey = GlobalKey();
   final FocusNode _canvasColorPickFocusNode = FocusNode(
     debugLabel: 'Canvas color picker',
   );
-  String? _colorPickRestoreHex;
-  int _colorPickRestoreRequest = 0;
   final GlobalKey _canvasSamplingBoundaryKey = GlobalKey();
   List<_SpacingMeasurement> _spacingMeasurements = const [];
   final TransformationController _canvasTransformationController =
@@ -39,6 +38,7 @@ class _CertificateDesignerScreenState extends State<CertificateDesignerScreen>
   Map<String, String> _fontIdsByFamily = {};
   Map<String, String> _fontFamiliesById = {};
   List<String> _fontFamilies = const ['Cairo', 'Arial', 'sans-serif'];
+  final Set<String> _persistedFieldIds = {};
   double _zoom = 0.55;
   final List<List<_DesignerField>> _undoStack = [];
   final List<List<_DesignerField>> _redoStack = [];
@@ -163,7 +163,10 @@ class _CertificateDesignerScreenState extends State<CertificateDesignerScreen>
             font['family']!.toString(),
         _projectFontFamily,
       }.toList();
-      _fields = rows.map((row) {
+      _persistedFieldIds
+        ..clear()
+        ..addAll(rows.map((row) => row['id']!.toString()));
+      final loadedFields = sortCertificateFieldsByLayerOrder(rows).map((row) {
         final field = _DesignerField.fromRow(row);
         return field.copyWith(
           fontFamily: _fontFamiliesById[field.fontId] ?? field.fontFamily,
@@ -173,6 +176,10 @@ class _CertificateDesignerScreenState extends State<CertificateDesignerScreen>
               _projectFontId,
         );
       }).toList();
+      _fields = [
+        for (var index = 0; index < loadedFields.length; index++)
+          loadedFields[index].copyWith(layerOrder: index),
+      ];
       _zoom = savedZoom;
       _undoStack
         ..clear()
@@ -252,22 +259,77 @@ class _CertificateDesignerScreenState extends State<CertificateDesignerScreen>
       color: '#20332B',
       fontFamily: _projectFontFamily,
       fontId: _projectFontId,
+      layerOrder: _fields.length,
     );
     await widget.database.insert(
       DatabaseTables.certificateFields,
       field.toRow(widget.projectId, DateTime.now().toUtc().toIso8601String()),
     );
+    _persistedFieldIds.add(id);
     if (!mounted) return;
     _updateFields([..._fields, field]);
     setState(() => _selectedId = id);
+  }
+
+  void _toggleDesignerVisible(String id) {
+    final field = _fields.firstWhere((item) => item.id == id);
+    _replaceField(field.copyWith(designerVisible: !field.designerVisible));
+  }
+
+  void _moveLayer(String id, int direction) {
+    final index = _fields.indexWhere((field) => field.id == id);
+    final target = index + direction;
+    if (index < 0 || target < 0 || target >= _fields.length) return;
+    final next = List<_DesignerField>.from(_fields);
+    final moved = next.removeAt(index);
+    next.insert(target, moved);
+    _updateFields([
+      for (var i = 0; i < next.length; i++) next[i].copyWith(layerOrder: i),
+    ]);
+  }
+
+  Future<void> _applyPositionSize(_PositionSizeResult result) async {
+    _replaceField(result.field);
+    final nextSettings = Map<String, dynamic>.from(_projectSettings);
+    final layout = Map<String, dynamic>.from(_decodeMap(nextSettings['layout']))
+      ..['nudge_step'] = result.nudgeStep;
+    nextSettings['layout'] = layout;
+    _projectSettings = nextSettings;
+    await _save(force: true);
+  }
+
+  void _nudgeSelected(Offset direction) {
+    final field = _selected;
+    if (field == null) return;
+    final step = _number(
+      _decodeMap(_projectSettings['layout'])['nudge_step'],
+      1,
+    ).clamp(0, double.infinity).toDouble();
+    _replaceField(
+      field.copyWith(
+        x: (field.x + direction.dx * step)
+            .clamp(0, math.max(0, _canvasWidth - field.width))
+            .toDouble(),
+        y: (field.y + direction.dy * step)
+            .clamp(0, math.max(0, _canvasHeight - field.height))
+            .toDouble(),
+      ),
+    );
   }
 
   Future<void> _deleteSelected() async {
     final selected = _selected;
     if (selected == null) return;
     await widget.database.delete(DatabaseTables.certificateFields, selected.id);
+    _persistedFieldIds.remove(selected.id);
     if (!mounted) return;
-    _updateFields(_fields.where((field) => field.id != selected.id).toList());
+    final remainingFields = _fields
+        .where((field) => field.id != selected.id)
+        .toList();
+    _updateFields([
+      for (var index = 0; index < remainingFields.length; index++)
+        remainingFields[index].copyWith(layerOrder: index),
+    ]);
     setState(() => _selectedId = null);
   }
 
@@ -311,11 +373,13 @@ class _CertificateDesignerScreenState extends State<CertificateDesignerScreen>
       color: '#20332B',
       fontFamily: _projectFontFamily,
       fontId: _projectFontId,
+      layerOrder: _fields.length,
     );
     await widget.database.insert(
       DatabaseTables.certificateFields,
       field.toRow(widget.projectId, DateTime.now().toUtc().toIso8601String()),
     );
+    _persistedFieldIds.add(id);
     if (!mounted) return;
     _updateFields([..._fields, field]);
     setState(() => _selectedId = id);
@@ -335,18 +399,20 @@ class _CertificateDesignerScreenState extends State<CertificateDesignerScreen>
       fontSize: 0,
       color: '#000000',
       qr: true,
+      layerOrder: _fields.length,
     );
     await widget.database.insert(
       DatabaseTables.certificateFields,
       field.toRow(widget.projectId, DateTime.now().toUtc().toIso8601String()),
     );
+    _persistedFieldIds.add(id);
     if (!mounted) return;
     _updateFields([..._fields, field]);
     setState(() => _selectedId = id);
   }
 
-  Future<void> _save() async {
-    if (_saving || !_hasUnsavedChanges) return;
+  Future<void> _save({bool force = false}) async {
+    if (_saving || _loading || (!_hasUnsavedChanges && !force)) return;
     setState(() {
       _saving = true;
       _saveLabel = 'Saving...';
@@ -354,26 +420,45 @@ class _CertificateDesignerScreenState extends State<CertificateDesignerScreen>
     final now = DateTime.now().toUtc().toIso8601String();
     widget.database.beginBatch();
     try {
+      final currentFieldIds = _fields.map((field) => field.id).toSet();
       for (final field in _fields) {
-        await widget.database.update(
-          DatabaseTables.certificateFields,
-          field.id,
-          field.toRow(widget.projectId, now),
-        );
+        final row = field.toRow(widget.projectId, now);
+        if (_persistedFieldIds.contains(field.id)) {
+          await widget.database.update(
+            DatabaseTables.certificateFields,
+            field.id,
+            row,
+          );
+        } else {
+          await widget.database.insert(DatabaseTables.certificateFields, row);
+        }
       }
+      for (final id in _persistedFieldIds.difference(currentFieldIds)) {
+        await widget.database.delete(DatabaseTables.certificateFields, id);
+      }
+      final nextLayout =
+          Map<String, dynamic>.from(_decodeMap(_projectSettings['layout']))
+            ..addAll({
+              'canvas_width': _canvasWidth,
+              'canvas_height': _canvasHeight,
+              'grid_enabled': _gridEnabled,
+              'updated_by': 'designer',
+              'zoom': _zoom,
+              'nudge_step': _number(
+                _decodeMap(_projectSettings['layout'])['nudge_step'],
+                1,
+              ).clamp(0, double.infinity).toDouble(),
+            });
       final nextSettings = Map<String, dynamic>.from(_projectSettings)
-        ..['layout'] = {
-          'canvas_width': _canvasWidth,
-          'canvas_height': _canvasHeight,
-          'grid_enabled': _gridEnabled,
-          'updated_by': 'designer',
-          'zoom': _zoom,
-        };
+        ..['layout'] = nextLayout;
       await widget.database.update(DatabaseTables.projects, widget.projectId, {
         'settings_json': jsonEncode(nextSettings),
         'updated_at': now,
       });
       _projectSettings = nextSettings;
+      _persistedFieldIds
+        ..clear()
+        ..addAll(currentFieldIds);
     } finally {
       await widget.database.endBatch();
     }
@@ -381,7 +466,7 @@ class _CertificateDesignerScreenState extends State<CertificateDesignerScreen>
     setState(() {
       _saving = false;
       _hasUnsavedChanges = false;
-      _saveLabel = 'Saved just now';
+      _saveLabel = 'Saved';
     });
   }
 
@@ -408,6 +493,12 @@ class _CertificateDesignerScreenState extends State<CertificateDesignerScreen>
     });
   }
 
+  void _selectField(String id, {bool closeElementsDrawer = false}) {
+    if (!_fields.any((field) => field.id == id)) return;
+    if (_selectedId != id) setState(() => _selectedId = id);
+    if (closeElementsDrawer) Navigator.of(context).pop();
+  }
+
   void _startFieldDrag(String id) {
     final field = _fields.firstWhere((item) => item.id == id);
     setState(() {
@@ -429,7 +520,7 @@ class _CertificateDesignerScreenState extends State<CertificateDesignerScreen>
         _zoom * _canvasTransformationController.value.getMaxScaleOnAxis();
     final resolution = _DesignerSnapEngine.resolve(
       moving: field,
-      fields: _fields,
+      fields: _fields.where((item) => item.designerVisible).toList(),
       canvasSize: Size(_canvasWidth, _canvasHeight),
       delta: delta,
       effectiveZoom: effectiveZoom,
@@ -565,6 +656,15 @@ class _CertificateDesignerScreenState extends State<CertificateDesignerScreen>
   }
 
   Future<void> _pickColorAtCanvasPosition(Offset position) async {
+    final field = _topmostDesignerFieldAt(_fields, position);
+    if (field != null && !field.qr) {
+      final fieldColor = normalizeDesignerHex(field.color);
+      if (fieldColor != null) {
+        _finishCanvasColorPick(fieldColor);
+        return;
+      }
+    }
+
     final boundaryContext = _canvasSamplingBoundaryKey.currentContext;
     final renderObject = boundaryContext?.findRenderObject();
     if (renderObject is! RenderRepaintBoundary) {
@@ -572,7 +672,26 @@ class _CertificateDesignerScreenState extends State<CertificateDesignerScreen>
       return;
     }
     final sampler = widget.colorSampler ?? sampleDesignerColor;
-    _finishCanvasColorPick(await sampler(renderObject, position));
+    String? sampledColor;
+    try {
+      sampledColor = await sampler(renderObject, position);
+    } on Object {
+      sampledColor = null;
+    }
+    _finishCanvasColorPick(sampledColor);
+  }
+
+  _DesignerField? _topmostDesignerFieldAt(
+    List<_DesignerField> fields,
+    Offset position,
+  ) {
+    // _Canvas paints later fields above earlier ones; hit-test in that same
+    // reverse paint order so the eyedropper follows the visible z-order.
+    for (final field in fields.reversed.where((item) => item.designerVisible)) {
+      final bounds = Rect.fromLTWH(field.x, field.y, field.width, field.height);
+      if (bounds.contains(position)) return field;
+    }
+    return null;
   }
 
   void _finishCanvasColorPick(String? color) {
@@ -587,59 +706,6 @@ class _CertificateDesignerScreenState extends State<CertificateDesignerScreen>
   }
 
   void _cancelCanvasColorPick() => _finishCanvasColorPick(null);
-
-  Future<String?> _pickCanvasColorFromProperties(String draftHex) async {
-    final scaffold = _scaffoldKey.currentState;
-    final restorePropertiesDrawer = scaffold?.isEndDrawerOpen ?? false;
-    if (!restorePropertiesDrawer) return _pickCanvasColor();
-
-    scaffold!.closeEndDrawer();
-    await _waitForPropertiesDrawerSettle();
-    if (!mounted) return null;
-
-    final selected = await _pickCanvasColor();
-    if (!mounted) return selected;
-
-    scaffold.openEndDrawer();
-    await _waitForPropertiesDrawerSettle();
-    if (!mounted) return selected;
-    setState(() {
-      _colorPickRestoreHex = selected ?? draftHex;
-      _colorPickRestoreRequest++;
-    });
-    return selected;
-  }
-
-  Future<void> _waitForPropertiesDrawerSettle() async {
-    Offset? previousPosition;
-    var observedMovement = false;
-    var stableFrames = 0;
-    for (var frame = 0; frame < 90; frame++) {
-      await WidgetsBinding.instance.endOfFrame;
-      if (!mounted) return;
-      final renderObject = _propertiesDrawerKey.currentContext
-          ?.findRenderObject();
-      if (renderObject is! RenderBox || !renderObject.hasSize) return;
-      final position = renderObject.localToGlobal(Offset.zero);
-      if (previousPosition != null) {
-        if ((position - previousPosition).distance > .5) {
-          observedMovement = true;
-          stableFrames = 0;
-        } else if (observedMovement) {
-          stableFrames++;
-        }
-      }
-      if (observedMovement && stableFrames >= 3) return;
-      previousPosition = position;
-    }
-  }
-
-  void _acknowledgeColorPickRestore(int request) {
-    if (request != _colorPickRestoreRequest || _colorPickRestoreHex == null) {
-      return;
-    }
-    setState(() => _colorPickRestoreHex = null);
-  }
 
   void _updateFields(List<_DesignerField> next) {
     if (_sameFields(_fields, next)) return;
@@ -683,6 +749,38 @@ class _CertificateDesignerScreenState extends State<CertificateDesignerScreen>
     });
   }
 
+  KeyEventResult _handleDesignerKeyEvent(FocusNode _, KeyEvent event) {
+    if (event is! KeyDownEvent) return KeyEventResult.ignored;
+
+    final focusedContext = FocusManager.instance.primaryFocus?.context;
+    final editingText =
+        focusedContext?.findAncestorWidgetOfExactType<EditableText>() != null ||
+        focusedContext?.findAncestorWidgetOfExactType<TextField>() != null;
+    if (editingText) {
+      return KeyEventResult.ignored;
+    }
+
+    final keyboard = HardwareKeyboard.instance;
+    if (!keyboard.isControlPressed && !keyboard.isMetaPressed) {
+      return KeyEventResult.ignored;
+    }
+
+    if (event.logicalKey == LogicalKeyboardKey.keyZ) {
+      if (keyboard.isShiftPressed) {
+        _redo();
+      } else {
+        _undo();
+      }
+      return KeyEventResult.handled;
+    }
+    if (event.logicalKey == LogicalKeyboardKey.keyY &&
+        !keyboard.isShiftPressed) {
+      _redo();
+      return KeyEventResult.handled;
+    }
+    return KeyEventResult.ignored;
+  }
+
   bool _sameFields(List<_DesignerField> left, List<_DesignerField> right) =>
       left.length == right.length &&
       left.asMap().entries.every((entry) => entry.value == right[entry.key]);
@@ -693,30 +791,55 @@ class _CertificateDesignerScreenState extends State<CertificateDesignerScreen>
       return const Scaffold(body: Center(child: CircularProgressIndicator()));
     }
     final screenWidth = MediaQuery.sizeOf(context).width;
-    final usePanelDrawers = screenWidth < AppBreakpoints.desktop;
+    final useElementsDrawer = screenWidth < AppBreakpoints.desktop;
+    final useBottomPropertiesBar = screenWidth < AppBreakpoints.desktop;
     final compactToolbar = screenWidth < AppBreakpoints.tablet;
+    final canUndo = !_saving && _undoStack.length > 1;
+    final canRedo = !_saving && _redoStack.isNotEmpty;
     final elementsPanel = _ElementsPanel(
       columns: _columns,
       fields: _fields,
       selectedId: _selectedId,
+      hidden: !useElementsDrawer && _elementsPanelHidden,
+      drawerMode: useElementsDrawer,
+      onDismiss: () {
+        if (useElementsDrawer) {
+          _scaffoldKey.currentState?.closeDrawer();
+        } else {
+          setState(() => _elementsPanelHidden = true);
+        }
+      },
       onAdd: _addField,
       onAddStaticText: _addStaticText,
       onAddQr: _addQrField,
+      onToggleVisible: _toggleDesignerVisible,
+      onMoveLayer: _moveLayer,
+      onDelete: (id) async {
+        if (_selectedId != id) setState(() => _selectedId = id);
+        await _deleteSelected();
+      },
       onSelect: (id) {
-        setState(() => _selectedId = id);
-        if (usePanelDrawers) Navigator.of(context).pop();
+        _selectField(id, closeElementsDrawer: useElementsDrawer);
       },
     );
     final propertiesPanel = _PropertiesPanel(
       field: _selected,
       columns: _columns,
       fontFamilies: _fontFamilies,
+      defaultFontFamily: _projectFontFamily,
+      hidden: _propertiesPanelHidden,
+      bottomBarMode: useBottomPropertiesBar,
+      onDismiss: () => setState(() => _propertiesPanelHidden = true),
       onChanged: _replaceField,
-      onPickCanvasColor: _pickCanvasColorFromProperties,
-      colorPickRestoreHex: _colorPickRestoreHex,
-      colorPickRestoreRequest: _colorPickRestoreRequest,
-      onColorPickRestored: _acknowledgeColorPickRestore,
-      onDelete: _deleteSelected,
+      onApplyPositionSize: _applyPositionSize,
+      onNudge: _nudgeSelected,
+      canvasWidth: _canvasWidth,
+      canvasHeight: _canvasHeight,
+      nudgeStep: _number(
+        _decodeMap(_projectSettings['layout'])['nudge_step'],
+        1,
+      ).clamp(0, double.infinity).toDouble(),
+      onPickCanvasColor: _pickCanvasColor,
       onFontSizeEditingChanged: _setFontSizeEditing,
     );
     final canvas = _template == null
@@ -724,7 +847,7 @@ class _CertificateDesignerScreenState extends State<CertificateDesignerScreen>
             child: Text('Select a template before designing this certificate.'),
           )
         : _Canvas(
-            fields: _fields,
+            fields: _fields.where((item) => item.designerVisible).toList(),
             selectedId: _selectedId,
             previewData: _previewData,
             templatePath: _templatePath,
@@ -741,7 +864,7 @@ class _CertificateDesignerScreenState extends State<CertificateDesignerScreen>
             spacingMeasurements: _spacingMeasurements,
             fontFamilies: _fontFamilies,
             fieldRenderer: widget.fieldRenderer,
-            onSelect: (id) => setState(() => _selectedId = id),
+            onSelect: _selectField,
             onMove: _moveField,
             onDragStart: _startFieldDrag,
             onDragEnd: _endFieldDrag,
@@ -759,53 +882,25 @@ class _CertificateDesignerScreenState extends State<CertificateDesignerScreen>
           SingleActivator(LogicalKeyboardKey.keyS, control: true):
               _SaveIntent(),
           SingleActivator(LogicalKeyboardKey.keyS, meta: true): _SaveIntent(),
-          SingleActivator(LogicalKeyboardKey.keyZ, control: true):
-              _UndoIntent(),
-          SingleActivator(LogicalKeyboardKey.keyZ, meta: true): _UndoIntent(),
-          SingleActivator(LogicalKeyboardKey.keyZ, control: true, shift: true):
-              _RedoIntent(),
-          SingleActivator(LogicalKeyboardKey.keyZ, meta: true, shift: true):
-              _RedoIntent(),
-          SingleActivator(LogicalKeyboardKey.keyY, control: true):
-              _RedoIntent(),
-          SingleActivator(LogicalKeyboardKey.keyY, meta: true): _RedoIntent(),
         },
         child: Actions(
           actions: {
             _SaveIntent: CallbackAction<_SaveIntent>(
               onInvoke: (_) {
-                _save();
-                return null;
-              },
-            ),
-            _UndoIntent: CallbackAction<_UndoIntent>(
-              onInvoke: (_) {
-                if (_undoStack.length > 1) _undo();
-                return null;
-              },
-            ),
-            _RedoIntent: CallbackAction<_RedoIntent>(
-              onInvoke: (_) {
-                if (_redoStack.isNotEmpty) _redo();
+                _save(force: true);
                 return null;
               },
             ),
           },
           child: Focus(
             autofocus: true,
+            onKeyEvent: _handleDesignerKeyEvent,
             child: Scaffold(
               key: _scaffoldKey,
-              drawer: usePanelDrawers
+              drawer: useElementsDrawer
                   ? Drawer(
-                      width: math.min(320, screenWidth * .86),
+                      width: math.min(360.0, screenWidth * .92).toDouble(),
                       child: SafeArea(child: elementsPanel),
-                    )
-                  : null,
-              endDrawer: usePanelDrawers
-                  ? Drawer(
-                      key: _propertiesDrawerKey,
-                      width: math.min(360, screenWidth * .9),
-                      child: SafeArea(child: propertiesPanel),
                     )
                   : null,
               body: AppPageTable(
@@ -816,26 +911,85 @@ class _CertificateDesignerScreenState extends State<CertificateDesignerScreen>
                   ),
                   icon: Icons.design_services_outlined,
                   actions: [
-                    if (usePanelDrawers)
+                    if (useElementsDrawer)
                       Builder(
                         builder: (context) => IconButton(
                           tooltip: context.l10n.text('Elements'),
-                          icon: const Icon(Icons.layers_outlined),
+                          icon: Transform.flip(
+                            flipX:
+                                Directionality.of(context) == TextDirection.rtl,
+                            child: const Icon(CupertinoIcons.sidebar_left),
+                          ),
                           onPressed: () => Scaffold.of(context).openDrawer(),
                         ),
                       ),
-                    if (!compactToolbar)
-                      Text(
-                        _saveLabel,
-                        style: Theme.of(context).textTheme.bodySmall,
-                      ),
-                    if (usePanelDrawers)
-                      Builder(
-                        builder: (context) => IconButton(
-                          tooltip: context.l10n.text('Field properties'),
-                          icon: const Icon(Icons.tune),
-                          onPressed: () => Scaffold.of(context).openEndDrawer(),
+                    if (!useElementsDrawer && _elementsPanelHidden)
+                      IconButton(
+                        key: const ValueKey('designer-elements-panel-reopen'),
+                        tooltip: context.l10n.text('Show elements panel'),
+                        icon: Transform.flip(
+                          flipX:
+                              Directionality.of(context) == TextDirection.rtl,
+                          child: const Icon(CupertinoIcons.sidebar_left),
                         ),
+                        onPressed: () =>
+                            setState(() => _elementsPanelHidden = false),
+                      ),
+                    IconButton(
+                      key: const ValueKey('designer-save'),
+                      tooltip: context.l10n.text(_saveLabel),
+                      onPressed: _saving || _loading
+                          ? null
+                          : () => _save(force: true),
+                      icon: Icon(
+                        _saving
+                            ? Icons.sync
+                            : _saveLabel == 'Saved'
+                            ? Icons.cloud_done_outlined
+                            : Icons.save_outlined,
+                      ),
+                    ),
+                    Container(
+                      key: const ValueKey('designer-history-controls'),
+                      decoration: BoxDecoration(
+                        color: context.themeSurface,
+                        border: Border.all(color: context.themeBorder),
+                        borderRadius: BorderRadius.circular(AppRadius.pill),
+                      ),
+                      child: Row(
+                        mainAxisSize: MainAxisSize.min,
+                        children: [
+                          IconButton(
+                            key: const ValueKey('designer-undo'),
+                            tooltip: context.l10n.text('Undo'),
+                            visualDensity: VisualDensity.compact,
+                            onPressed: canUndo ? _undo : null,
+                            icon: const Icon(CupertinoIcons.arrow_uturn_right),
+                          ),
+                          IconButton(
+                            key: const ValueKey('designer-redo'),
+                            tooltip: context.l10n.text('Redo'),
+                            visualDensity: VisualDensity.compact,
+                            onPressed: canRedo ? _redo : null,
+                            icon: const Icon(CupertinoIcons.arrow_uturn_left),
+                          ),
+                        ],
+                      ),
+                    ),
+                    if (_propertiesPanelHidden)
+                      IconButton(
+                        key: const ValueKey('designer-properties-panel-reopen'),
+                        tooltip: context.l10n.text('Show properties panel'),
+                        icon: useBottomPropertiesBar
+                            ? const Icon(Icons.tune_rounded)
+                            : Transform.flip(
+                                flipX:
+                                    Directionality.of(context) ==
+                                    TextDirection.ltr,
+                                child: const Icon(CupertinoIcons.sidebar_left),
+                              ),
+                        onPressed: () =>
+                            setState(() => _propertiesPanelHidden = false),
                       ),
                     IconButton(
                       key: const ValueKey('toggle-grid'),
@@ -870,21 +1024,30 @@ class _CertificateDesignerScreenState extends State<CertificateDesignerScreen>
                     ),
                   ],
                 ),
-                child: Row(
+                child: Column(
                   children: [
-                    if (!usePanelDrawers)
-                      SizedBox(width: 230, child: elementsPanel),
                     Expanded(
-                      child: Container(
-                        color: context.themeBackground,
-                        padding: EdgeInsets.all(
-                          compactToolbar ? AppSpacing.sm : AppSpacing.lg,
-                        ),
-                        child: canvas,
+                      child: Row(
+                        children: [
+                          if (!useElementsDrawer && !_elementsPanelHidden)
+                            SizedBox(width: 230, child: elementsPanel),
+                          Expanded(
+                            child: Container(
+                              color: context.themeBackground,
+                              padding: EdgeInsets.all(
+                                compactToolbar ? AppSpacing.sm : AppSpacing.lg,
+                              ),
+                              child: canvas,
+                            ),
+                          ),
+                          if (!useBottomPropertiesBar &&
+                              !_propertiesPanelHidden)
+                            SizedBox(width: 270, child: propertiesPanel),
+                        ],
                       ),
                     ),
-                    if (!usePanelDrawers)
-                      SizedBox(width: 300, child: propertiesPanel),
+                    if (useBottomPropertiesBar && !_propertiesPanelHidden)
+                      propertiesPanel,
                   ],
                 ),
               ),

@@ -19,6 +19,7 @@ class RecentDesignerColorStore {
 
   static const preferenceKey = 'certificate_studio.recent_colors.v1';
   static const maximumColors = 10;
+  static const transparentColor = '__transparent__';
   static Future<void> _mutationQueue = Future<void>.value();
 
   final SharedPreferences? _providedPreferences;
@@ -47,7 +48,9 @@ class RecentDesignerColorStore {
     if (values == null) return const [];
     final normalized = <String>[];
     for (final value in values) {
-      final color = normalizeDesignerHex(value);
+      final color = value == transparentColor
+          ? transparentColor
+          : normalizeDesignerHex(value);
       if (color != null && !normalized.contains(color)) normalized.add(color);
       if (normalized.length == maximumColors) break;
     }
@@ -63,7 +66,9 @@ class RecentDesignerColorStore {
 
   Future<List<String>> add(String value, {bool clearPrevious = false}) =>
       _serializeMutation(() async {
-        final color = normalizeDesignerHex(value);
+        final color = value == transparentColor
+            ? transparentColor
+            : normalizeDesignerHex(value);
         if (color == null) return _read();
         final previous = clearPrevious ? const <String>[] : await _read();
         final colors = [

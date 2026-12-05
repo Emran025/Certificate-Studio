@@ -8,254 +8,721 @@ class _PropertiesPanel extends StatelessWidget {
     required this.field,
     required this.columns,
     required this.fontFamilies,
+    required this.defaultFontFamily,
     required this.onChanged,
+    required this.onApplyPositionSize,
+    required this.onNudge,
+    required this.canvasWidth,
+    required this.canvasHeight,
+    required this.nudgeStep,
     required this.onPickCanvasColor,
-    required this.colorPickRestoreHex,
-    required this.colorPickRestoreRequest,
-    required this.onColorPickRestored,
-    required this.onDelete,
     required this.onFontSizeEditingChanged,
+    required this.hidden,
+    required this.bottomBarMode,
+    required this.onDismiss,
   });
   final _DesignerField? field;
   final List<String> columns;
   final List<String> fontFamilies;
+  final String defaultFontFamily;
   final ValueChanged<_DesignerField> onChanged;
-  final Future<String?> Function(String draftHex) onPickCanvasColor;
-  final String? colorPickRestoreHex;
-  final int colorPickRestoreRequest;
-  final ValueChanged<int> onColorPickRestored;
-  final VoidCallback onDelete;
+  final Future<void> Function(_PositionSizeResult result) onApplyPositionSize;
+  final ValueChanged<Offset> onNudge;
+  final double canvasWidth;
+  final double canvasHeight;
+  final double nudgeStep;
+  final Future<String?> Function() onPickCanvasColor;
   final ValueChanged<bool> onFontSizeEditingChanged;
+  final bool hidden;
+  final bool bottomBarMode;
+  final VoidCallback onDismiss;
+
+  Widget _buildDismissButton(BuildContext context) => IconButton(
+    key: const ValueKey('designer-properties-panel-toggle'),
+    tooltip: context.l10n.text('Hide properties panel'),
+    visualDensity: VisualDensity.compact,
+    onPressed: onDismiss,
+    icon: bottomBarMode
+        ? const Icon(Icons.keyboard_arrow_down_rounded)
+        : Transform.flip(
+            flipX: Directionality.of(context) == TextDirection.ltr,
+            child: const Icon(CupertinoIcons.sidebar_left),
+          ),
+  );
+
+  Widget _buildHeader(BuildContext context) {
+    final l10n = context.l10n;
+    return Row(
+      children: [
+        Icon(Icons.tune_rounded, size: 18, color: context.themeMutedText),
+        const SizedBox(width: AppSpacing.xs),
+        Expanded(
+          child: Text(
+            l10n.text('Field properties'),
+            style: Theme.of(context).textTheme.titleSmall,
+          ),
+        ),
+        _buildDismissButton(context),
+      ],
+    );
+  }
+
+  Future<void> _openPositionSizeDialog(
+    BuildContext context,
+    _DesignerField selected,
+  ) async {
+    final result = await showDialog<_PositionSizeResult>(
+      context: context,
+      builder: (_) => _PositionSizeDialog(
+        field: selected,
+        canvasWidth: canvasWidth,
+        canvasHeight: canvasHeight,
+        nudgeStep: nudgeStep,
+      ),
+    );
+    if (result != null) await onApplyPositionSize(result);
+  }
+
+  void _changeFontSize(_DesignerField selected, double delta) {
+    final next = (selected.fontSize + delta)
+        .clamp(_minimumDesignerFontSize, _maximumDesignerFontSize)
+        .toDouble();
+    if (next != selected.fontSize) {
+      onChanged(selected.copyWith(fontSize: next));
+    }
+  }
+
+  Widget _buildMoreFormattingActions(
+    BuildContext context,
+    _DesignerField selected,
+  ) {
+    final l10n = context.l10n;
+    return Row(
+      mainAxisSize: MainAxisSize.min,
+      children: [
+        PopupMenuButton<String>(
+          key: const ValueKey('designer-text-case'),
+          tooltip: l10n.text('Change case'),
+          initialValue: selected.textCase,
+          onSelected: (value) => onChanged(selected.copyWith(textCase: value)),
+          itemBuilder: (_) => [
+            PopupMenuItem(
+              value: 'none',
+              child: Text(l10n.text('Normal case')),
+            ),
+            PopupMenuItem(
+              value: 'upper',
+              child: Text(l10n.text('Uppercase')),
+            ),
+            PopupMenuItem(
+              value: 'lower',
+              child: Text(l10n.text('Lowercase')),
+            ),
+            PopupMenuItem(
+              value: 'title',
+              child: Text(l10n.text('Title case')),
+            ),
+          ],
+          icon: const Icon(Icons.text_fields),
+        ),
+        IconButton(
+          key: const ValueKey('designer-clear-formatting'),
+          tooltip: l10n.text('Clear formatting'),
+          onPressed: () => onChanged(
+            selected.copyWith(
+              fontFamily: defaultFontFamily,
+              fontSize: 28,
+              color: '#20332B',
+              alignment: 'left',
+              verticalAlignment: 'center',
+              direction: 'ltr',
+              bold: false,
+              italic: false,
+              underline: false,
+              strikethrough: false,
+              textCase: 'none',
+              textBackgroundColor: null,
+            ),
+          ),
+          icon: const Icon(Icons.format_clear),
+        ),
+        IconButton(
+          key: const ValueKey('designer-clear-card-formatting'),
+          tooltip: l10n.text('Clear card formatting'),
+          onPressed: () =>
+              onChanged(selected.copyWith(cardBackgroundColor: null)),
+          icon: const Icon(Icons.layers_clear_outlined),
+        ),
+      ],
+    );
+  }
+
+  Widget _buildStaticTextField(BuildContext context, _DesignerField selected) =>
+      Tooltip(
+        message: context.l10n.text('Static text'),
+        child: TextFormField(
+          key: ValueKey('${selected.id}-text'),
+          initialValue: selected.text,
+          maxLines: bottomBarMode ? 1 : 2,
+          decoration: InputDecoration(
+            hintText: context.l10n.text('Static text'),
+            prefixIcon: const Icon(Icons.text_fields_rounded),
+            prefixIconConstraints: const BoxConstraints(minWidth: 40),
+            isDense: true,
+          ),
+          onChanged: (value) => onChanged(selected.copyWith(text: value)),
+        ),
+      );
+
+  Widget _buildPositionControls(
+    BuildContext context,
+    _DesignerField selected, {
+    required bool spread,
+  }) {
+    final l10n = context.l10n;
+    return Row(
+      mainAxisSize: spread ? MainAxisSize.max : MainAxisSize.min,
+      mainAxisAlignment: spread
+          ? MainAxisAlignment.spaceBetween
+          : MainAxisAlignment.start,
+      children: [
+        Row(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            IconButton(
+              tooltip: l10n.text('Nudge left'),
+              visualDensity: VisualDensity.compact,
+              onPressed: () => onNudge(const Offset(-1, 0)),
+              icon: const Icon(Icons.chevron_left),
+            ),
+            IconButton(
+              tooltip: l10n.text('Nudge up'),
+              visualDensity: VisualDensity.compact,
+              onPressed: () => onNudge(const Offset(0, -1)),
+              icon: const Icon(Icons.keyboard_arrow_up),
+            ),
+            IconButton(
+              tooltip: l10n.text('Nudge down'),
+              visualDensity: VisualDensity.compact,
+              onPressed: () => onNudge(const Offset(0, 1)),
+              icon: const Icon(Icons.keyboard_arrow_down),
+            ),
+            IconButton(
+              tooltip: l10n.text('Nudge right'),
+              visualDensity: VisualDensity.compact,
+              onPressed: () => onNudge(const Offset(1, 0)),
+              icon: const Icon(Icons.chevron_right),
+            ),
+          ],
+        ),
+        IconButton(
+          key: const ValueKey('designer-position-size'),
+          tooltip: l10n.text('Edit position and size'),
+          visualDensity: VisualDensity.compact,
+          onPressed: () => _openPositionSizeDialog(context, selected),
+          icon: const Icon(Icons.crop_free_rounded),
+        ),
+      ],
+    );
+  }
+
+  Widget _buildCardBackgroundColorInput(
+    BuildContext context,
+    _DesignerField selected,
+  ) => _ColorInput(
+    key: const ValueKey('designer-card-background-color-input'),
+    value: selected.cardBackgroundColor,
+    tooltip: context.l10n.text('Card background color'),
+    onChanged: (color) =>
+        onChanged(selected.copyWith(cardBackgroundColor: color)),
+    onPickCanvasColor: onPickCanvasColor,
+  );
+
+  Widget _buildFontAndColorControls(
+    BuildContext context,
+    _DesignerField selected, {
+    required bool expandFontField,
+  }) {
+    final fontOptions = {
+      ...fontFamilies,
+      if (selected.fontFamily.isNotEmpty) selected.fontFamily,
+    }.toList();
+    final fontField = Tooltip(
+      message: context.l10n.text('Font family'),
+      child: DropdownButtonFormField<String>(
+        key: ValueKey('${selected.id}-font-family-${selected.fontFamily}'),
+        initialValue: fontOptions.contains(selected.fontFamily)
+            ? selected.fontFamily
+            : null,
+        isExpanded: true,
+        decoration: const InputDecoration(
+          prefixIcon: Icon(Icons.text_fields_rounded),
+          prefixIconConstraints: BoxConstraints(minWidth: 40),
+          isDense: true,
+        ),
+        items: [
+          for (final family in fontOptions)
+            DropdownMenuItem(
+              value: family,
+              child: Text(
+                family,
+                maxLines: 1,
+                overflow: TextOverflow.ellipsis,
+              ),
+            ),
+        ],
+        onChanged: (value) {
+          if (value != null) {
+            onChanged(selected.copyWith(fontFamily: value));
+          }
+        },
+      ),
+    );
+    return Row(
+      mainAxisSize: expandFontField ? MainAxisSize.max : MainAxisSize.min,
+      children: [
+        if (expandFontField)
+          Expanded(child: fontField)
+        else
+          SizedBox(width: 150, child: fontField),
+        const SizedBox(width: AppSpacing.xs),
+        _ColorInput(
+          key: const ValueKey('designer-color-input'),
+          value: selected.color == '#00000000' ? null : selected.color,
+          tooltip: context.l10n.text('Text color'),
+          onChanged: (color) =>
+              onChanged(selected.copyWith(color: color ?? '#00000000')),
+          onPickCanvasColor: onPickCanvasColor,
+        ),
+      ],
+    );
+  }
+
+  Widget _buildFontSizeControls(
+    BuildContext context,
+    _DesignerField selected, {
+    required bool expandInput,
+  }) {
+    final l10n = context.l10n;
+    final input = Tooltip(
+      message: l10n.text('Font size'),
+      child: _NumberInput(
+        key: ValueKey('${selected.id}-font-size'),
+        label: null,
+        prefixIcon: const Icon(Icons.format_size_rounded),
+        isDense: true,
+        value: selected.fontSize,
+        minValue: _minimumDesignerFontSize,
+        maxValue: _maximumDesignerFontSize,
+        updateOnValidInput: true,
+        onEditingChanged: onFontSizeEditingChanged,
+        onChanged: (value) => onChanged(selected.copyWith(fontSize: value)),
+      ),
+    );
+    return Row(
+      mainAxisSize: expandInput ? MainAxisSize.max : MainAxisSize.min,
+      children: [
+        if (expandInput)
+          Expanded(child: input)
+        else
+          SizedBox(width: 96, child: input),
+        IconButton(
+          key: const ValueKey('designer-font-size-decrease'),
+          tooltip: l10n.text('Decrease font size'),
+          visualDensity: VisualDensity.compact,
+          onPressed: selected.fontSize <= _minimumDesignerFontSize
+              ? null
+              : () => _changeFontSize(selected, -1),
+          icon: const Icon(Icons.text_decrease),
+        ),
+        IconButton(
+          key: const ValueKey('designer-font-size-increase'),
+          tooltip: l10n.text('Increase font size'),
+          visualDensity: VisualDensity.compact,
+          onPressed: selected.fontSize >= _maximumDesignerFontSize
+              ? null
+              : () => _changeFontSize(selected, 1),
+          icon: const Icon(Icons.text_increase),
+        ),
+      ],
+    );
+  }
+
+  static const _toggleConstraints = BoxConstraints(minWidth: 38, minHeight: 40);
+
+  Widget _buildAlignmentAndDirectionControls(
+    BuildContext context,
+    _DesignerField selected,
+  ) {
+    final l10n = context.l10n;
+    return Row(
+      mainAxisSize: MainAxisSize.min,
+      children: [
+        ToggleButtons(
+          isSelected: [
+            selected.alignment == 'left',
+            selected.alignment == 'center',
+            selected.alignment == 'right',
+            selected.alignment == 'justify',
+          ],
+          constraints: _toggleConstraints,
+          borderRadius: BorderRadius.circular(AppRadius.input),
+          borderColor: context.themeBorder,
+          selectedBorderColor: context.themePrimary,
+          fillColor: context.themeSelection,
+          selectedColor: context.themePrimary,
+          onPressed: (index) => onChanged(
+            selected.copyWith(
+              alignment: const ['left', 'center', 'right', 'justify'][index],
+            ),
+          ),
+          children: [
+            Tooltip(
+              message: l10n.text('Left'),
+              child: const Icon(Icons.format_align_left, size: 18),
+            ),
+            Tooltip(
+              message: l10n.text('Center'),
+              child: const Icon(Icons.format_align_center, size: 18),
+            ),
+            Tooltip(
+              message: l10n.text('Right'),
+              child: const Icon(Icons.format_align_right, size: 18),
+            ),
+            Tooltip(
+              message: l10n.text('Justify'),
+              child: const Icon(Icons.format_align_justify, size: 18),
+            ),
+          ],
+        ),
+        const SizedBox(width: AppSpacing.xxs),
+        ToggleButtons(
+          isSelected: [
+            selected.direction != 'rtl',
+            selected.direction == 'rtl',
+          ],
+          constraints: _toggleConstraints,
+          borderRadius: BorderRadius.circular(AppRadius.input),
+          borderColor: context.themeBorder,
+          selectedBorderColor: context.themePrimary,
+          fillColor: context.themeSelection,
+          selectedColor: context.themePrimary,
+          onPressed: (index) => onChanged(
+            selected.copyWith(direction: index == 0 ? 'ltr' : 'rtl'),
+          ),
+          children: [
+            Tooltip(
+              message: l10n.text('LTR'),
+              child: const Icon(Icons.format_textdirection_l_to_r, size: 18),
+            ),
+            Tooltip(
+              message: l10n.text('RTL'),
+              child: const Icon(Icons.format_textdirection_r_to_l, size: 18),
+            ),
+          ],
+        ),
+      ],
+    );
+  }
+
+  Widget _buildVerticalAlignmentAndMoreControls(
+    BuildContext context,
+    _DesignerField selected, {
+    required bool expandTrailing,
+  }) {
+    final l10n = context.l10n;
+    final moreActions = _buildMoreFormattingActions(context, selected);
+    return Row(
+      mainAxisSize: expandTrailing ? MainAxisSize.max : MainAxisSize.min,
+      children: [
+        ToggleButtons(
+          key: const ValueKey('designer-vertical-alignment'),
+          isSelected: [
+            selected.verticalAlignment == 'top',
+            selected.verticalAlignment == 'center',
+            selected.verticalAlignment == 'bottom',
+          ],
+          constraints: _toggleConstraints,
+          borderRadius: BorderRadius.circular(AppRadius.input),
+          borderColor: context.themeBorder,
+          selectedBorderColor: context.themePrimary,
+          fillColor: context.themeSelection,
+          selectedColor: context.themePrimary,
+          onPressed: (index) => onChanged(
+            selected.copyWith(
+              verticalAlignment: const ['top', 'center', 'bottom'][index],
+            ),
+          ),
+          children: [
+            Tooltip(
+              message: l10n.text('Align text top'),
+              child: const Icon(Icons.vertical_align_top),
+            ),
+            Tooltip(
+              message: l10n.text('Align text center vertically'),
+              child: const Icon(Icons.vertical_align_center),
+            ),
+            Tooltip(
+              message: l10n.text('Align text bottom'),
+              child: const Icon(Icons.vertical_align_bottom),
+            ),
+          ],
+        ),
+        if (expandTrailing)
+          Expanded(
+            child: Align(
+              alignment: AlignmentDirectional.centerEnd,
+              child: moreActions,
+            ),
+          )
+        else ...[
+          const SizedBox(width: AppSpacing.xxs),
+          moreActions,
+        ],
+      ],
+    );
+  }
+
+  Widget _buildStyleAndBackgroundControls(
+    BuildContext context,
+    _DesignerField selected,
+  ) {
+    final l10n = context.l10n;
+    return Row(
+      mainAxisSize: MainAxisSize.min,
+      children: [
+        ToggleButtons(
+          isSelected: [
+            selected.bold,
+            selected.italic,
+            selected.underline,
+            selected.strikethrough,
+          ],
+          constraints: _toggleConstraints,
+          borderRadius: BorderRadius.circular(AppRadius.input),
+          borderColor: context.themeBorder,
+          selectedBorderColor: context.themePrimary,
+          fillColor: context.themeSelection,
+          selectedColor: context.themePrimary,
+          onPressed: (index) {
+            switch (index) {
+              case 0:
+                onChanged(selected.copyWith(bold: !selected.bold));
+                break;
+              case 1:
+                onChanged(selected.copyWith(italic: !selected.italic));
+                break;
+              case 2:
+                onChanged(selected.copyWith(underline: !selected.underline));
+                break;
+              case 3:
+                onChanged(
+                  selected.copyWith(strikethrough: !selected.strikethrough),
+                );
+                break;
+            }
+          },
+          children: [
+            Tooltip(
+              message: l10n.text('Bold'),
+              child: const Icon(Icons.format_bold, size: 18),
+            ),
+            Tooltip(
+              message: l10n.text('Italic'),
+              child: const Icon(Icons.format_italic, size: 18),
+            ),
+            Tooltip(
+              message: l10n.text('Underline'),
+              child: const Icon(Icons.format_underlined, size: 18),
+            ),
+            Tooltip(
+              message: l10n.text('Strikethrough'),
+              child: const Icon(Icons.format_strikethrough, size: 18),
+            ),
+          ],
+        ),
+        const SizedBox(width: AppSpacing.xs),
+        _ColorInput(
+          key: const ValueKey('designer-text-background-color-input'),
+          value: selected.textBackgroundColor,
+          tooltip: l10n.text('Text background color'),
+          onChanged: (color) =>
+              onChanged(selected.copyWith(textBackgroundColor: color)),
+          onPickCanvasColor: onPickCanvasColor,
+        ),
+        const SizedBox(width: AppSpacing.xxs),
+        _buildCardBackgroundColorInput(context, selected),
+      ],
+    );
+  }
+
+  Widget _buildBottomBar(BuildContext context, _DesignerField? selected) {
+    final l10n = context.l10n;
+    final divider = Container(
+      width: 1,
+      height: 28,
+      margin: const EdgeInsets.symmetric(horizontal: AppSpacing.xs),
+      color: context.themeBorder,
+    );
+    late final Widget content;
+    if (selected == null) {
+      content = Row(
+        children: [
+          Icon(Icons.tune_rounded, size: 18, color: context.themeMutedText),
+          const SizedBox(width: AppSpacing.xs),
+          Expanded(
+            child: Text(
+              l10n.text('Select a field to edit its properties.'),
+              maxLines: 1,
+              overflow: TextOverflow.ellipsis,
+              style: Theme.of(
+                context,
+              ).textTheme.bodySmall?.copyWith(color: context.themeMutedText),
+            ),
+          ),
+          _buildDismissButton(context),
+        ],
+      );
+    } else {
+      final groups = <Widget>[
+        if (!selected.qr && selected.text.isNotEmpty)
+          SizedBox(width: 170, child: _buildStaticTextField(context, selected)),
+        _buildPositionControls(context, selected, spread: false),
+        if (selected.qr) _buildCardBackgroundColorInput(context, selected),
+        if (!selected.qr) ...[
+          _buildFontAndColorControls(context, selected, expandFontField: false),
+          _buildFontSizeControls(context, selected, expandInput: false),
+          _buildAlignmentAndDirectionControls(context, selected),
+          _buildVerticalAlignmentAndMoreControls(
+            context,
+            selected,
+            expandTrailing: false,
+          ),
+          _buildStyleAndBackgroundControls(context, selected),
+        ],
+      ];
+      content = Row(
+        children: [
+          Expanded(
+            child: ScrollConfiguration(
+              behavior: ScrollConfiguration.of(context).copyWith(
+                dragDevices: const {
+                  PointerDeviceKind.touch,
+                  PointerDeviceKind.mouse,
+                  PointerDeviceKind.trackpad,
+                  PointerDeviceKind.stylus,
+                },
+              ),
+              child: SingleChildScrollView(
+                key: const ValueKey('designer-properties-bottom-bar-scroll'),
+                scrollDirection: Axis.horizontal,
+                child: Row(
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    for (var i = 0; i < groups.length; i++) ...[
+                      if (i > 0) divider,
+                      groups[i],
+                    ],
+                  ],
+                ),
+              ),
+            ),
+          ),
+          divider,
+          _buildDismissButton(context),
+        ],
+      );
+    }
+    return DecoratedBox(
+      key: const ValueKey('designer-properties-bottom-bar'),
+      decoration: BoxDecoration(
+        color: context.themeSurface,
+        border: Border(top: BorderSide(color: context.themeBorder)),
+      ),
+      child: SafeArea(
+        top: false,
+        left: false,
+        right: false,
+        child: Padding(
+          padding: const EdgeInsets.all(AppSpacing.xs),
+          child: content,
+        ),
+      ),
+    );
+  }
+
   @override
   Widget build(BuildContext context) {
     final selected = field;
+    final l10n = context.l10n;
+    if (hidden) return const SizedBox.shrink();
+    if (bottomBarMode) return _buildBottomBar(context, selected);
     if (selected == null) {
-      return Center(
-        child: Text(
-          context.l10n.text('Select a field to edit its properties.'),
+      return Container(
+        padding: const EdgeInsets.all(AppSpacing.sm),
+        decoration: BoxDecoration(
+          color: context.themeSurface,
+          border: BorderDirectional(
+            start: BorderSide(color: context.themeBorder),
+          ),
+        ),
+        child: Column(
+          children: [
+            _buildHeader(context),
+            Expanded(
+              child: Center(
+                child: Text(
+                  l10n.text('Select a field to edit its properties.'),
+                ),
+              ),
+            ),
+          ],
         ),
       );
     }
+
     return Container(
-      padding: const EdgeInsets.all(AppSpacing.md),
+      padding: const EdgeInsets.all(AppSpacing.sm),
       decoration: BoxDecoration(
         color: context.themeSurface,
-        border: Border(left: BorderSide(color: context.themeBorder)),
+        border: BorderDirectional(
+          start: BorderSide(color: context.themeBorder),
+        ),
       ),
       child: ListView(
+        padding: EdgeInsets.zero,
         children: [
-          Text(
-            'Field properties',
-            style: Theme.of(context).textTheme.titleMedium,
-          ),
-          const SizedBox(height: AppSpacing.md),
-          if (!selected.qr && selected.text.isEmpty)
-            DropdownButtonFormField<String>(
-              initialValue: columns.contains(selected.source)
-                  ? selected.source
-                  : null,
-              decoration: InputDecoration(
-                labelText: context.l10n.text('Data source field'),
-              ),
-              items: [
-                for (final column in columns)
-                  DropdownMenuItem(value: column, child: Text(column)),
-              ],
-              onChanged: (value) {
-                if (value != null) {
-                  onChanged(
-                    selected.copyWith(
-                      source: value,
-                      className: canonicalFieldClassId(value),
-                    ),
-                  );
-                }
-              },
-            ),
-          if (!selected.qr && selected.text.isNotEmpty)
-            TextFormField(
-              key: ValueKey('${selected.id}-text'),
-              initialValue: selected.text,
-              maxLines: 3,
-              decoration: InputDecoration(
-                labelText: context.l10n.text('Static text'),
-              ),
-              onChanged: (value) => onChanged(selected.copyWith(text: value)),
-            ),
-          const SizedBox(height: AppSpacing.sm),
-          Text(
-            context.l10n.text('Position and size'),
-            style: Theme.of(context).textTheme.labelLarge,
-          ),
-          Row(
-            children: [
-              Expanded(
-                child: _NumberInput(
-                  key: ValueKey('${selected.id}-x'),
-                  label: 'X',
-                  value: selected.x,
-                  onChanged: (value) => onChanged(selected.copyWith(x: value)),
-                ),
-              ),
-              const SizedBox(width: AppSpacing.sm),
-              Expanded(
-                child: _NumberInput(
-                  key: ValueKey('${selected.id}-y'),
-                  label: 'Y',
-                  value: selected.y,
-                  onChanged: (value) => onChanged(selected.copyWith(y: value)),
-                ),
-              ),
-            ],
-          ),
-          const SizedBox(height: AppSpacing.sm),
-          Row(
-            children: [
-              Expanded(
-                child: _NumberInput(
-                  key: ValueKey('${selected.id}-width'),
-                  label: context.l10n.text('Width'),
-                  value: selected.width,
-                  onChanged: (value) => onChanged(
-                    selected.copyWith(
-                      width: value,
-                      height: selected.qr ? value : selected.height,
-                    ),
-                  ),
-                ),
-              ),
-              const SizedBox(width: AppSpacing.sm),
-              Expanded(
-                child: _NumberInput(
-                  key: ValueKey('${selected.id}-height'),
-                  label: context.l10n.text('Height'),
-                  value: selected.height,
-                  onChanged: (value) => onChanged(
-                    selected.copyWith(
-                      width: selected.qr ? value : selected.width,
-                      height: value,
-                    ),
-                  ),
-                ),
-              ),
-            ],
-          ),
-          if (!selected.qr) ...[
-            const SizedBox(height: AppSpacing.sm),
-            DropdownButtonFormField<String>(
-              initialValue: selected.fontFamily,
-              decoration: InputDecoration(
-                labelText: context.l10n.text('Font family'),
-              ),
-              isExpanded: true,
-              items: [
-                for (final family in fontFamilies)
-                  DropdownMenuItem(value: family, child: Text(family)),
-              ],
-              onChanged: (value) {
-                if (value != null) {
-                  onChanged(selected.copyWith(fontFamily: value));
-                }
-              },
-            ),
-            const SizedBox(height: AppSpacing.sm),
-            _NumberInput(
-              key: ValueKey('${selected.id}-font-size'),
-              label: context.l10n.text('Font size'),
-              value: selected.fontSize,
-              minValue: _minimumDesignerFontSize,
-              maxValue: _maximumDesignerFontSize,
-              updateOnValidInput: true,
-              onEditingChanged: onFontSizeEditingChanged,
-              onChanged: (value) =>
-                  onChanged(selected.copyWith(fontSize: value)),
-            ),
-            const SizedBox(height: AppSpacing.sm),
-            DropdownButtonFormField<String>(
-              initialValue: selected.alignment,
-              decoration: InputDecoration(
-                labelText: context.l10n.text('Text alignment'),
-              ),
-              items: [
-                DropdownMenuItem(
-                  value: 'left',
-                  child: Text(context.l10n.text('Left')),
-                ),
-                DropdownMenuItem(
-                  value: 'center',
-                  child: Text(context.l10n.text('Center')),
-                ),
-                DropdownMenuItem(
-                  value: 'right',
-                  child: Text(context.l10n.text('Right')),
-                ),
-              ],
-              onChanged: (value) {
-                if (value != null) {
-                  onChanged(selected.copyWith(alignment: value));
-                }
-              },
-            ),
-            const SizedBox(height: AppSpacing.sm),
-            DropdownButtonFormField<String>(
-              initialValue: selected.direction,
-              decoration: InputDecoration(
-                labelText: context.l10n.text('Text direction'),
-              ),
-              items: [
-                DropdownMenuItem(
-                  value: 'ltr',
-                  child: Text(context.l10n.text('LTR')),
-                ),
-                DropdownMenuItem(
-                  value: 'rtl',
-                  child: Text(context.l10n.text('RTL')),
-                ),
-              ],
-              onChanged: (value) {
-                if (value != null) {
-                  onChanged(selected.copyWith(direction: value));
-                }
-              },
-            ),
+          _buildHeader(context),
+          const SizedBox(height: AppSpacing.xs),
+          if (!selected.qr && selected.text.isNotEmpty) ...[
+            _buildStaticTextField(context, selected),
             const SizedBox(height: AppSpacing.xs),
-            Material(
-              color: Colors.transparent,
-              child: SwitchListTile(
-                contentPadding: EdgeInsets.zero,
-                title: Text(context.l10n.text('Bold')),
-                value: selected.bold,
-                onChanged: (value) => onChanged(selected.copyWith(bold: value)),
-              ),
-            ),
-            const SizedBox(height: AppSpacing.xs),
-            Material(
-              color: Colors.transparent,
-              child: SwitchListTile(
-                contentPadding: EdgeInsets.zero,
-                title: Text(context.l10n.text('Italic')),
-                value: selected.italic,
-                onChanged: (value) =>
-                    onChanged(selected.copyWith(italic: value)),
-              ),
-            ),
-            const SizedBox(height: AppSpacing.sm),
-            _ColorInput(
-              key: const ValueKey('designer-color-input'),
-              value: selected.color,
-              onChanged: (color) => onChanged(selected.copyWith(color: color)),
-              onPickCanvasColor: onPickCanvasColor,
-              colorPickRestoreHex: colorPickRestoreHex,
-              colorPickRestoreRequest: colorPickRestoreRequest,
-              onColorPickRestored: onColorPickRestored,
-            ),
           ],
-          const SizedBox(height: AppSpacing.md),
-          OutlinedButton.icon(
-            onPressed: onDelete,
-            icon: const Icon(Icons.delete_outline),
-            label: Text(context.l10n.text('Delete field')),
-          ),
+          _buildPositionControls(context, selected, spread: true),
+          if (selected.qr) ...[
+            const SizedBox(height: AppSpacing.xs),
+            Row(children: [_buildCardBackgroundColorInput(context, selected)]),
+          ],
+          if (!selected.qr) ...[
+            const SizedBox(height: AppSpacing.xs),
+            _buildFontAndColorControls(
+              context,
+              selected,
+              expandFontField: true,
+            ),
+            const SizedBox(height: AppSpacing.xs),
+            _buildFontSizeControls(context, selected, expandInput: true),
+            const SizedBox(height: AppSpacing.xs),
+            _buildAlignmentAndDirectionControls(context, selected),
+            const SizedBox(height: AppSpacing.xs),
+            _buildVerticalAlignmentAndMoreControls(
+              context,
+              selected,
+              expandTrailing: true,
+            ),
+            const SizedBox(height: AppSpacing.xs),
+            _buildStyleAndBackgroundControls(context, selected),
+          ],
         ],
       ),
     );
@@ -266,19 +733,15 @@ class _ColorInput extends StatefulWidget {
   const _ColorInput({
     super.key,
     required this.value,
+    required this.tooltip,
     required this.onChanged,
     required this.onPickCanvasColor,
-    required this.colorPickRestoreHex,
-    required this.colorPickRestoreRequest,
-    required this.onColorPickRestored,
   });
 
-  final String value;
-  final ValueChanged<String> onChanged;
-  final Future<String?> Function(String draftHex) onPickCanvasColor;
-  final String? colorPickRestoreHex;
-  final int colorPickRestoreRequest;
-  final ValueChanged<int> onColorPickRestored;
+  final String? value;
+  final String tooltip;
+  final ValueChanged<String?> onChanged;
+  final Future<String?> Function() onPickCanvasColor;
 
   @override
   State<_ColorInput> createState() => _ColorInputState();
@@ -291,28 +754,35 @@ class _ColorInputState extends State<_ColorInput> {
   List<String> _recentColors = const [];
   List<String> _savedRecentColors = const [];
   bool _recentColorsCleared = false;
+  bool _draftIsTransparent = false;
   String _draftHex = '#000000';
   String? _hexError;
   OverlayEntry? _pickerEntry;
   bool _pickerOpen = false;
   bool _isApplying = false;
 
-  String get _currentHex => normalizeDesignerHex(widget.value) ?? '#000000';
-  String get _automaticHex =>
-      _recentColors.isEmpty ? _currentHex : _recentColors.first;
+  String get _currentHex => widget.value == null
+      ? '#000000'
+      : normalizeDesignerHex(widget.value!) ?? '#000000';
 
   @override
   void initState() {
     super.initState();
     _draftHex = _currentHex;
+    _draftIsTransparent = widget.value == null;
     _hexController = TextEditingController(text: _draftHex);
-    if (widget.colorPickRestoreHex != null) {
-      _scheduleColorPickRestore(
-        widget.colorPickRestoreHex!,
-        widget.colorPickRestoreRequest,
-      );
-    }
     unawaited(_loadRecentColors());
+  }
+
+  @override
+  void didChangeDependencies() {
+    super.didChangeDependencies();
+    MediaQuery.of(context);
+    if (_pickerOpen) {
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        if (mounted) _refreshPickerEntry();
+      });
+    }
   }
 
   @override
@@ -320,15 +790,9 @@ class _ColorInputState extends State<_ColorInput> {
     super.didUpdateWidget(oldWidget);
     if (oldWidget.value != widget.value && !_pickerOpen) {
       _draftHex = _currentHex;
+      _draftIsTransparent = widget.value == null;
       _replaceHexText(_draftHex);
       _hexError = null;
-    }
-    if (oldWidget.colorPickRestoreRequest != widget.colorPickRestoreRequest &&
-        widget.colorPickRestoreHex != null) {
-      _scheduleColorPickRestore(
-        widget.colorPickRestoreHex!,
-        widget.colorPickRestoreRequest,
-      );
     }
   }
 
@@ -367,6 +831,7 @@ class _ColorInputState extends State<_ColorInput> {
     if (normalized == null) return;
     setState(() {
       _draftHex = normalized;
+      _draftIsTransparent = false;
       _hexError = null;
       _replaceHexText(normalized);
     });
@@ -376,10 +841,12 @@ class _ColorInputState extends State<_ColorInput> {
   void _handleHexChanged(String value) {
     final normalized = normalizeDesignerHex(value);
     setState(() {
+      _draftIsTransparent = false;
       if (normalized == null) {
         _hexError = 'Enter a valid HEX color such as #1A2B3C.';
       } else {
         _draftHex = normalized;
+        _draftIsTransparent = false;
         _hexError = null;
       }
     });
@@ -396,6 +863,7 @@ class _ColorInputState extends State<_ColorInput> {
 
     if (resetDraft) {
       _draftHex = _currentHex;
+      _draftIsTransparent = widget.value == null;
       _hexError = null;
       _replaceHexText(_draftHex);
     }
@@ -415,13 +883,21 @@ class _ColorInputState extends State<_ColorInput> {
         final width = pickerSize.width;
         final maxHeight = pickerSize.height;
         var left = anchor.left;
-        if (left + width > viewport.width - 12) left = anchor.right - width;
-        left = left.clamp(12.0, math.max(12.0, viewport.width - width - 12));
-        var top = anchor.bottom + 8;
-        if (top + maxHeight > viewport.height - 12) {
-          top = anchor.top - maxHeight - 8;
+        if (left + width > viewport.width - AppSpacing.sm) {
+          left = anchor.right - width;
         }
-        top = top.clamp(12.0, math.max(12.0, viewport.height - maxHeight - 12));
+        left = left.clamp(
+          AppSpacing.sm,
+          math.max(AppSpacing.sm, viewport.width - width - AppSpacing.sm),
+        );
+        var top = anchor.bottom + AppSpacing.xs;
+        if (top + maxHeight > viewport.height - AppSpacing.sm) {
+          top = anchor.top - maxHeight - AppSpacing.xs;
+        }
+        top = top.clamp(
+          AppSpacing.sm,
+          math.max(AppSpacing.sm, viewport.height - maxHeight - AppSpacing.sm),
+        );
 
         return Focus(
           autofocus: true,
@@ -447,19 +923,20 @@ class _ColorInputState extends State<_ColorInput> {
                 top: top,
                 width: width,
                 child: DesignerColorPickerPanel(
+                  title: widget.tooltip,
                   draftHex: _draftHex,
-                  automaticHex: _automaticHex,
-                  automaticUsesFallback: _recentColors.isEmpty,
                   recentColors: _recentColors,
                   recentColorsCleared: _recentColorsCleared,
                   hexController: _hexController,
                   hexError: _hexError,
                   viewportSize: viewport,
+                  canClear: true,
+                  isTransparent: _draftIsTransparent,
+                  onSelectTransparent: _selectTransparent,
                   canApply:
                       !_isApplying &&
                       _hexError == null &&
                       normalizeDesignerHex(_hexController.text) != null,
-                  onAutomatic: () => _setDraft(_automaticHex),
                   onSelectColor: _setDraft,
                   onHexChanged: _handleHexChanged,
                   onClearRecent: _clearRecentColors,
@@ -467,6 +944,7 @@ class _ColorInputState extends State<_ColorInput> {
                   onPickFromCanvas: _beginCanvasColorPick,
                   onApply: _applyDraft,
                   onCancel: _cancelPicker,
+                  onClearColor: _clearColor,
                 ),
               ),
             ],
@@ -497,6 +975,20 @@ class _ColorInputState extends State<_ColorInput> {
     _removePickerEntry();
   }
 
+  void _clearColor() {
+    if (_isApplying) return;
+    widget.onChanged(null);
+    _cancelPicker();
+  }
+
+  void _selectTransparent() {
+    setState(() {
+      _draftIsTransparent = true;
+      _hexError = null;
+    });
+    _refreshPickerEntry();
+  }
+
   void _clearRecentColors() {
     setState(() {
       _recentColors = const [];
@@ -516,37 +1008,30 @@ class _ColorInputState extends State<_ColorInput> {
   Future<void> _beginCanvasColorPick() async {
     if (_isApplying) return;
     final previousDraft = _draftHex;
-    final restoreRequest = widget.colorPickRestoreRequest;
     _removePickerEntry();
-    final selected = await widget.onPickCanvasColor(previousDraft);
+    final selected = await widget.onPickCanvasColor();
     if (!mounted) return;
-    if (widget.colorPickRestoreRequest != restoreRequest) return;
     if (selected != null) _setDraft(selected);
     _showPicker(resetDraft: false);
     if (selected == null) _setDraft(previousDraft);
   }
 
-  void _scheduleColorPickRestore(String color, int request) {
-    WidgetsBinding.instance.addPostFrameCallback((_) {
-      if (!mounted) return;
-      final normalized = normalizeDesignerHex(color);
-      if (normalized == null) return;
-      _setDraft(normalized);
-      _showPicker(resetDraft: false);
-      widget.onColorPickRestored(request);
-    });
-  }
-
   Future<void> _applyDraft() async {
     if (_isApplying) return;
-    final value = normalizeDesignerHex(_hexController.text);
-    if (value == null || _hexError != null) return;
+    final isTransparent = _draftIsTransparent;
+    final value = isTransparent
+        ? null
+        : normalizeDesignerHex(_hexController.text);
+    if (!isTransparent && (value == null || _hexError != null)) return;
     setState(() => _isApplying = true);
     widget.onChanged(value);
     _removePickerEntry();
     List<String>? colors;
     try {
-      colors = await _store.add(value, clearPrevious: _recentColorsCleared);
+      colors = await _store.add(
+        isTransparent ? RecentDesignerColorStore.transparentColor : value!,
+        clearPrevious: _recentColorsCleared,
+      );
     } catch (_) {
       // Applying the color should not fail because local history could not save.
     }
@@ -571,59 +1056,58 @@ class _ColorInputState extends State<_ColorInput> {
   }
 
   @override
-  Widget build(BuildContext context) => Row(
-    children: [
-      Expanded(
-        child: InkWell(
-          key: _anchorKey,
-          onTap: _isApplying ? null : _showPicker,
-          borderRadius: BorderRadius.circular(AppRadius.input),
-          child: InputDecorator(
-            decoration: InputDecoration(
-              labelText: context.l10n.text('Text color'),
-              suffixIcon: const Icon(Icons.arrow_drop_down),
-            ),
-            child: Row(
-              children: [
-                Container(
-                  width: 22,
-                  height: 22,
-                  decoration: BoxDecoration(
-                    color: _colorFromHex(_currentHex),
-                    shape: BoxShape.circle,
-                    border: Border.all(color: context.themeBorder),
-                  ),
-                ),
-                const SizedBox(width: AppSpacing.sm),
-                Text(_currentHex),
-              ],
-            ),
-          ),
+  Widget build(BuildContext context) => Semantics(
+    value: widget.value == null
+        ? context.l10n.text('Transparent')
+        : _currentHex,
+    child: IconButton(
+      key: _anchorKey,
+      tooltip: widget.value == null
+          ? context.l10n.text('Transparent')
+          : widget.tooltip,
+      padding: EdgeInsets.zero,
+      visualDensity: VisualDensity.compact,
+      onPressed: _isApplying ? null : _showPicker,
+      icon: Container(
+        width: 26,
+        height: 26,
+        decoration: BoxDecoration(
+          color: widget.value == null
+              ? context.themeSurface
+              : _colorFromHex(_currentHex),
+          shape: BoxShape.circle,
+          border: Border.all(color: context.themeBorder),
         ),
+        child: widget.value == null
+            ? Icon(
+                Icons.format_color_reset_outlined,
+                size: 16,
+                color: context.themeMutedText,
+              )
+            : null,
       ),
-      IconButton(
-        tooltip: context.l10n.text('Pick color from design'),
-        onPressed: _isApplying ? null : _beginCanvasColorPick,
-        icon: const Icon(Icons.colorize),
-      ),
-    ],
+    ),
   );
 }
 
 class _NumberInput extends StatefulWidget {
   const _NumberInput({
     super.key,
-    required this.label,
+    this.label,
     required this.value,
     required this.onChanged,
+    this.prefixIcon,
+    this.isDense = false,
     this.minValue,
     this.maxValue,
     this.updateOnValidInput = false,
     this.onEditingChanged,
   });
-  final String label;
+  final String? label;
   final double value;
   final ValueChanged<double> onChanged;
+  final Widget? prefixIcon;
+  final bool isDense;
   final double? minValue;
   final double? maxValue;
   final bool updateOnValidInput;
@@ -716,7 +1200,17 @@ class _NumberInputState extends State<_NumberInput> {
   Widget build(BuildContext context) => TextField(
     controller: _controller,
     focusNode: _focusNode,
-    decoration: InputDecoration(labelText: widget.label),
+    decoration: InputDecoration(
+      labelText: widget.label,
+      prefixIcon: widget.prefixIcon,
+      prefixIconConstraints: widget.prefixIcon == null
+          ? null
+          : const BoxConstraints(minWidth: 36, minHeight: 40),
+      isDense: widget.isDense,
+      contentPadding: widget.isDense
+          ? const EdgeInsets.symmetric(horizontal: AppSpacing.xs)
+          : null,
+    ),
     keyboardType: const TextInputType.numberWithOptions(decimal: true),
     textInputAction: TextInputAction.done,
     onChanged: (text) {

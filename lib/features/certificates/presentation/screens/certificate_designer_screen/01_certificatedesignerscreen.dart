@@ -24,11 +24,3 @@ class CertificateDesignerScreen extends StatefulWidget {
 final class _SaveIntent extends Intent {
   const _SaveIntent();
 }
-
-final class _UndoIntent extends Intent {
-  const _UndoIntent();
-}
-
-final class _RedoIntent extends Intent {
-  const _RedoIntent();
-}

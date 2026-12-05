@@ -39,6 +39,15 @@ void main() {
       expect(await store.read(), ['#12ABEF']);
     });
 
+    test('persists transparent as a distinct recent color', () async {
+      final store = RecentDesignerColorStore();
+
+      expect(await store.add(RecentDesignerColorStore.transparentColor), [
+        RecentDesignerColorStore.transparentColor,
+      ]);
+      expect(await store.read(), [RecentDesignerColorStore.transparentColor]);
+    });
+
     test('moves a duplicate to the front after normalizing it', () async {
       final store = RecentDesignerColorStore();
       await store.add('#112233');

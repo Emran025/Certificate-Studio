@@ -107,7 +107,9 @@ class _Canvas extends StatelessWidget {
                                   .getMaxScaleOnAxis(),
                         ),
                       ),
-                      for (final field in fields)
+                      for (final field in fields.where(
+                        (item) => item.designerVisible,
+                      ))
                         _CanvasField(
                           field: field,
                           selected: !colorPicking && field.id == selectedId,
@@ -312,10 +314,16 @@ class _CanvasField extends StatelessWidget {
               fontFamilies: fontFamilies,
               fontSize: field.fontSize,
               color: field.color,
+              textBackgroundColor: field.textBackgroundColor,
+              cardBackgroundColor: field.cardBackgroundColor,
               alignment: field.alignment,
+              verticalAlignment: field.verticalAlignment,
               direction: field.textDirection,
               bold: field.bold,
               italic: field.italic,
+              underline: field.underline,
+              strikethrough: field.strikethrough,
+              textCase: field.textCase,
               qr: field.qr,
               qrPayload: 'certificate-studio-preview-verification',
               qrSize: math

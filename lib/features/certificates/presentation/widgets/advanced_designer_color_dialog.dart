@@ -377,6 +377,7 @@ class _AdvancedDesignerColorDialogState
       title: Text(context.l10n.text('Advanced color')),
       icon: Icons.tune,
       width: 500,
+      showCloseButton: true,
       actions: [
         TextButton(
           onPressed: () => Navigator.of(context).pop(),

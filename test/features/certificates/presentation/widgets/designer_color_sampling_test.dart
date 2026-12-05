@@ -80,4 +80,40 @@ void main() {
 
     expect(sampled, '#FFFFFF');
   });
+
+  testWidgets('rejects sample positions outside the canvas boundary', (
+    tester,
+  ) async {
+    final boundaryKey = GlobalKey();
+    await tester.pumpWidget(
+      MaterialApp(
+        home: Scaffold(
+          body: Center(
+            child: SizedBox(
+              width: 40,
+              height: 40,
+              child: RepaintBoundary(
+                key: boundaryKey,
+                child: const ColoredBox(color: Color(0xFF123456)),
+              ),
+            ),
+          ),
+        ),
+      ),
+    );
+    await tester.pumpAndSettle();
+
+    final boundary =
+        boundaryKey.currentContext!.findRenderObject()!
+            as RenderRepaintBoundary;
+    final outside = await tester.runAsync(
+      () => sampleDesignerColor(boundary, const ui.Offset(-1, 20)),
+    );
+    final rightEdge = await tester.runAsync(
+      () => sampleDesignerColor(boundary, const ui.Offset(40, 20)),
+    );
+
+    expect(outside, isNull);
+    expect(rightEdge, isNull);
+  });
 }

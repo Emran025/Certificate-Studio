@@ -1,33 +1,34 @@
 part of '../screens/certificate_designer_screen.dart';
 
-const _colorPickerViewportInset = 12.0;
-const _colorPickerMaximumWidth = 380.0;
-const _colorPickerMaximumHeight = 580.0;
+const _colorPickerMaximumWidth = 340.0;
+const _colorPickerMaximumHeight = 480.0;
+const _colorSwatchHitTarget = 28.0;
 
 Size _designerColorPickerSize(Size viewport) => Size(
   math.min(
     _colorPickerMaximumWidth,
-    math.max(1.0, viewport.width - _colorPickerViewportInset * 2),
+    math.max(1.0, viewport.width - AppSpacing.sm * 2),
   ),
   math.min(
     _colorPickerMaximumHeight,
-    math.max(1.0, viewport.height - _colorPickerViewportInset * 2),
+    math.max(1.0, viewport.height - AppSpacing.sm * 2),
   ),
 );
 
 class DesignerColorPickerPanel extends StatelessWidget {
   const DesignerColorPickerPanel({
     super.key,
+    required this.title,
     required this.draftHex,
-    required this.automaticHex,
-    required this.automaticUsesFallback,
     required this.recentColors,
     required this.recentColorsCleared,
     required this.hexController,
     required this.hexError,
     required this.canApply,
+    required this.canClear,
+    this.isTransparent = false,
     this.viewportSize,
-    required this.onAutomatic,
+    this.onSelectTransparent,
     required this.onSelectColor,
     required this.onHexChanged,
     required this.onClearRecent,
@@ -35,18 +36,20 @@ class DesignerColorPickerPanel extends StatelessWidget {
     required this.onPickFromCanvas,
     required this.onApply,
     required this.onCancel,
+    required this.onClearColor,
   });
 
+  final String title;
   final String draftHex;
-  final String automaticHex;
-  final bool automaticUsesFallback;
   final List<String> recentColors;
   final bool recentColorsCleared;
   final TextEditingController hexController;
   final String? hexError;
   final bool canApply;
+  final bool canClear;
+  final bool isTransparent;
   final Size? viewportSize;
-  final VoidCallback onAutomatic;
+  final VoidCallback? onSelectTransparent;
   final ValueChanged<String> onSelectColor;
   final ValueChanged<String> onHexChanged;
   final VoidCallback onClearRecent;
@@ -54,40 +57,56 @@ class DesignerColorPickerPanel extends StatelessWidget {
   final VoidCallback onPickFromCanvas;
   final VoidCallback onApply;
   final VoidCallback onCancel;
+  final VoidCallback onClearColor;
 
   static const _standardColors = <Color>[
     Color(0xFF000000),
     Color(0xFFFFFFFF),
     Color(0xFF5B6573),
     Color(0xFFBFC6CE),
-    Color(0xFF7A1F1F),
+    Color(0xFF5B1D1D),
+    Color(0xFFB71C1C),
     Color(0xFFE53935),
     Color(0xFFEF6C00),
+    Color(0xFFF97316),
     Color(0xFFF6C445),
+    Color(0xFFEAB308),
+    Color(0xFF84CC16),
     Color(0xFF2E7D32),
+    Color(0xFF16A34A),
     Color(0xFF00A884),
+    Color(0xFF14B8A6),
+    Color(0xFF06B6D4),
     Color(0xFF1565C0),
+    Color(0xFF2563EB),
+    Color(0xFF4F46E5),
     Color(0xFF6A1B9A),
+    Color(0xFF9333EA),
+    Color(0xFFC026D3),
+    Color(0xFFEC4899),
   ];
 
   static const _paletteHues = <double>[
     0,
-    25,
-    45,
+    20,
+    40,
     60,
-    95,
-    125,
-    155,
+    80,
+    100,
+    120,
+    140,
+    160,
     180,
     200,
     220,
     240,
-    265,
-    285,
-    310,
-    335,
+    260,
+    280,
+    300,
+    320,
+    340,
   ];
-  static const _paletteValues = <double>[.98, .84, .70, .56, .42, .28];
+  static const _paletteValues = <double>[.98, .86, .74, .62, .50, .38, .26];
 
   static List<Color> get _spectrumColors => [
     for (final hue in _paletteHues)
@@ -123,110 +142,82 @@ class DesignerColorPickerPanel extends StatelessWidget {
                 fit: FlexFit.loose,
                 child: SingleChildScrollView(
                   padding: const EdgeInsets.fromLTRB(
-                    AppSpacing.md,
-                    AppSpacing.sm,
-                    AppSpacing.md,
-                    AppSpacing.xs,
+                    AppSpacing.xxs,
+                    AppSpacing.xxs,
+                    AppSpacing.xxs,
+                    AppSpacing.xxs,
                   ),
                   child: Column(
                     crossAxisAlignment: CrossAxisAlignment.start,
                     children: [
-                      _sectionLabel(context, 'Automatic'),
-                      const SizedBox(height: AppSpacing.xs),
-                      _automaticChoice(context),
-                      const SizedBox(height: AppSpacing.md),
-                      Row(
-                        children: [
-                          Expanded(
-                            child: _sectionLabel(context, 'Recent colors'),
-                          ),
-                          if (recentColors.isNotEmpty)
-                            IconButton(
-                              tooltip: context.l10n.text('Clear recent colors'),
-                              visualDensity: VisualDensity.compact,
-                              onPressed: onClearRecent,
-                              icon: const Icon(Icons.delete_outline, size: 18),
-                            ),
-                        ],
-                      ),
-                      if (recentColors.isEmpty)
-                        Padding(
-                          padding: const EdgeInsets.only(top: AppSpacing.xs),
-                          child: Text(
-                            context.l10n.text(
-                              recentColorsCleared
-                                  ? 'Recent colors will be cleared when you apply.'
-                                  : 'No recent colors yet.',
-                            ),
-                            style: theme.textTheme.bodySmall?.copyWith(
-                              color: context.themeMutedText,
-                            ),
-                          ),
-                        )
-                      else
-                        Padding(
-                          padding: const EdgeInsets.only(top: AppSpacing.xs),
-                          child: Wrap(
-                            spacing: AppSpacing.sm,
-                            runSpacing: AppSpacing.sm,
-                            children: [
-                              for (final hex in recentColors)
-                                _colorSwatch(
-                                  context,
-                                  hex,
-                                  size: 34,
-                                  selected: hex == draftHex,
-                                  onTap: () => onSelectColor(hex),
-                                ),
-                            ],
-                          ),
-                        ),
-                      const SizedBox(height: AppSpacing.md),
+                      _buildColorControls(context),
+                      const SizedBox(height: AppSpacing.xxs),
+                      _buildRecentColors(context, theme),
+                      const SizedBox(height: AppSpacing.xxs),
                       _sectionLabel(context, 'Standard colors'),
-                      const SizedBox(height: AppSpacing.xs),
+                      const SizedBox(height: AppSpacing.xxs),
                       Wrap(
-                        spacing: AppSpacing.sm,
-                        runSpacing: AppSpacing.sm,
+                        key: const ValueKey('designer-color-standard-palette'),
+                        spacing: AppSpacing.xxs,
+                        runSpacing: AppSpacing.xxs,
                         children: [
+                          if (canClear)
+                            _transparentSwatch(
+                              context,
+                              key: const ValueKey(
+                                'designer-color-transparent-standard',
+                              ),
+                            ),
                           for (final color in _standardColors)
                             _colorSwatch(
                               context,
                               _hexForColor(color),
-                              size: 32,
-                              selected: _hexForColor(color) == draftHex,
+                              size: 28,
+                              selected:
+                                  !isTransparent &&
+                                  _hexForColor(color) == draftHex,
                               onTap: () => onSelectColor(_hexForColor(color)),
                             ),
                         ],
                       ),
-                      const SizedBox(height: AppSpacing.md),
+                      const SizedBox(height: AppSpacing.xxs),
                       _sectionLabel(context, 'Color palette'),
-                      const SizedBox(height: AppSpacing.xs),
+                      const SizedBox(height: AppSpacing.xxs),
                       LayoutBuilder(
                         builder: (context, constraints) {
-                          const spacing = AppSpacing.xs;
-                          const minimumTarget = 44.0;
                           final columns =
-                              ((constraints.maxWidth + spacing) /
-                                      (minimumTarget + spacing))
+                              ((constraints.maxWidth + AppSpacing.xxs) /
+                                      (_colorSwatchHitTarget + AppSpacing.xxs))
                                   .floor()
-                                  .clamp(1, 6)
+                                  .clamp(1, 10)
                                   .toInt();
                           return GridView.count(
                             key: const ValueKey('designer-color-palette'),
                             crossAxisCount: columns,
                             childAspectRatio: 1,
-                            mainAxisSpacing: spacing,
-                            crossAxisSpacing: spacing,
+                            mainAxisSpacing: AppSpacing.xxs,
+                            crossAxisSpacing: AppSpacing.xxs,
                             shrinkWrap: true,
                             physics: const NeverScrollableScrollPhysics(),
                             children: [
+                              if (canClear)
+                                Center(
+                                  child: _transparentSwatch(
+                                    context,
+                                    key: const ValueKey(
+                                      'designer-color-transparent-palette',
+                                    ),
+                                  ),
+                                ),
                               for (final color in _spectrumColors)
                                 Center(
                                   child: _colorSwatch(
                                     context,
                                     _hexForColor(color),
-                                    size: 34,
-                                    selected: _hexForColor(color) == draftHex,
+                                    size: 28,
+                                    selected:
+                                        !isTransparent &&
+                                        _hexForColor(color) == draftHex,
                                     onTap: () =>
                                         onSelectColor(_hexForColor(color)),
                                   ),
@@ -234,61 +225,6 @@ class DesignerColorPickerPanel extends StatelessWidget {
                             ],
                           );
                         },
-                      ),
-                      const SizedBox(height: AppSpacing.md),
-                      TextField(
-                        key: const ValueKey('designer-color-hex'),
-                        controller: hexController,
-                        autocorrect: false,
-                        enableSuggestions: false,
-                        textCapitalization: TextCapitalization.characters,
-                        keyboardType: TextInputType.visiblePassword,
-                        inputFormatters: [
-                          FilteringTextInputFormatter.allow(
-                            RegExp(r'[#0-9a-fA-F]'),
-                          ),
-                          LengthLimitingTextInputFormatter(7),
-                        ],
-                        decoration: InputDecoration(
-                          labelText: context.l10n.text('Color code (HEX)'),
-                          prefixIcon: Padding(
-                            padding: const EdgeInsets.all(AppSpacing.sm),
-                            child: Container(
-                              decoration: BoxDecoration(
-                                color: _colorFromHex(draftHex),
-                                shape: BoxShape.circle,
-                                border: Border.all(color: context.themeBorder),
-                              ),
-                            ),
-                          ),
-                          prefixIconConstraints: const BoxConstraints(
-                            minWidth: 48,
-                            minHeight: 48,
-                          ),
-                          errorText: hexError == null
-                              ? null
-                              : context.l10n.text(hexError!),
-                        ),
-                        onChanged: onHexChanged,
-                      ),
-                      const SizedBox(height: AppSpacing.xs),
-                      Wrap(
-                        spacing: AppSpacing.xs,
-                        runSpacing: AppSpacing.xs,
-                        children: [
-                          TextButton.icon(
-                            key: const ValueKey('designer-color-more'),
-                            onPressed: onMoreColors,
-                            icon: const Icon(Icons.tune, size: 18),
-                            label: Text(context.l10n.text('More colors')),
-                          ),
-                          TextButton.icon(
-                            key: const ValueKey('designer-color-eyedropper'),
-                            onPressed: onPickFromCanvas,
-                            icon: const Icon(Icons.colorize, size: 18),
-                            label: Text(context.l10n.text('Pick from design')),
-                          ),
-                        ],
                       ),
                     ],
                   ),
@@ -302,20 +238,185 @@ class DesignerColorPickerPanel extends StatelessWidget {
     );
   }
 
+  Widget _buildColorControls(BuildContext context) => LayoutBuilder(
+    builder: (context, constraints) {
+      final actionSize = constraints.maxWidth < 240 ? 40.0 : 36.0;
+
+      return Row(
+        key: const ValueKey('designer-color-controls'),
+        children: [
+          Expanded(
+            // width: fieldWidth,
+            // height: actionSize + 4,
+            child: _buildColorCode(context, controlSize: actionSize),
+          ),
+          const SizedBox(width: AppSpacing.xxs),
+          _iconAction(
+            context,
+            key: const ValueKey('designer-color-more'),
+            icon: Icons.tune,
+            label: 'More colors',
+            controlSize: actionSize,
+            onPressed: onMoreColors,
+          ),
+          const SizedBox(width: AppSpacing.xxs),
+          _iconAction(
+            context,
+            key: const ValueKey('designer-color-eyedropper'),
+            icon: Icons.colorize,
+            label: 'Pick from design',
+            controlSize: actionSize,
+            onPressed: onPickFromCanvas,
+          ),
+        ],
+      );
+    },
+  );
+
+  Widget _buildColorCode(BuildContext context, {required double controlSize}) =>
+      Semantics(
+        label: context.l10n.text('Color code (HEX)'),
+        child: TextField(
+          key: const ValueKey('designer-color-hex'),
+          controller: hexController,
+          autocorrect: false,
+          enableSuggestions: false,
+          textCapitalization: TextCapitalization.characters,
+          keyboardType: TextInputType.visiblePassword,
+          style: Theme.of(
+            context,
+          ).textTheme.bodyMedium?.copyWith(fontSize: 12.5),
+          inputFormatters: [
+            FilteringTextInputFormatter.allow(RegExp(r'[#0-9a-fA-F]')),
+            LengthLimitingTextInputFormatter(7),
+          ],
+          decoration: InputDecoration(
+            isDense: true,
+            contentPadding: const EdgeInsets.symmetric(
+              horizontal: AppSpacing.xxs,
+              vertical: AppSpacing.xxs,
+            ),
+            hintText: '#RRGGBB',
+            prefixIconConstraints: BoxConstraints.tightFor(
+              width: 24,
+              height: controlSize,
+            ),
+            prefixIcon: Padding(
+              padding: const EdgeInsetsDirectional.only(
+                start: AppSpacing.xxs,
+                end: AppSpacing.xxs,
+              ),
+              child: Semantics(
+                label: '${context.l10n.text('Select color')} $draftHex',
+                child: Container(
+                  width: 16,
+                  height: 16,
+                  decoration: BoxDecoration(
+                    color: _colorFromHex(draftHex),
+                    shape: BoxShape.circle,
+                    border: Border.all(color: context.themeBorder),
+                  ),
+                ),
+              ),
+            ),
+            errorText: hexError == null ? null : context.l10n.text(hexError!),
+          ),
+          onChanged: onHexChanged,
+        ),
+      );
+
+  Widget _iconAction(
+    BuildContext context, {
+    required Key key,
+    required IconData icon,
+    required String label,
+    required double controlSize,
+    required VoidCallback onPressed,
+  }) => IconButton(
+    key: key,
+    tooltip: context.l10n.text(label),
+    visualDensity: VisualDensity.compact,
+    constraints: BoxConstraints.tightFor(
+      width: controlSize,
+      height: controlSize,
+    ),
+    padding: EdgeInsets.zero,
+    onPressed: onPressed,
+    icon: Icon(icon, size: 18),
+  );
+
+  Widget _buildRecentColors(BuildContext context, ThemeData theme) => Column(
+    crossAxisAlignment: CrossAxisAlignment.start,
+    children: [
+      Row(
+        children: [
+          Expanded(child: _sectionLabel(context, 'Recent colors')),
+          if (recentColors.isNotEmpty)
+            IconButton(
+              tooltip: context.l10n.text('Clear recent colors'),
+              visualDensity: VisualDensity.compact,
+              constraints: const BoxConstraints.tightFor(width: 32, height: 32),
+              padding: EdgeInsets.zero,
+              onPressed: onClearRecent,
+              icon: const Icon(Icons.delete_outline, size: 18),
+            ),
+        ],
+      ),
+      if (recentColors.isEmpty)
+        Padding(
+          padding: const EdgeInsets.only(top: AppSpacing.xxs),
+          child: Text(
+            context.l10n.text(
+              recentColorsCleared
+                  ? 'Recent colors will be cleared when you apply.'
+                  : 'No recent colors yet.',
+            ),
+            style: theme.textTheme.bodySmall?.copyWith(
+              color: context.themeMutedText,
+            ),
+          ),
+        )
+      else
+        Padding(
+          padding: const EdgeInsets.only(top: AppSpacing.xxs),
+          child: Wrap(
+            spacing: AppSpacing.xxs,
+            runSpacing: AppSpacing.xxs,
+            children: [
+              for (final hex in recentColors)
+                if (hex == RecentDesignerColorStore.transparentColor)
+                  _transparentSwatch(
+                    context,
+                    key: const ValueKey('designer-color-transparent-recent'),
+                  )
+                else
+                  _colorSwatch(
+                    context,
+                    hex,
+                    size: 28,
+                    selected: !isTransparent && hex == draftHex,
+                    onTap: () => onSelectColor(hex),
+                  ),
+            ],
+          ),
+        ),
+    ],
+  );
+
   Widget _buildHeader(BuildContext context) => Padding(
     padding: const EdgeInsets.fromLTRB(
-      AppSpacing.md,
       AppSpacing.sm,
-      AppSpacing.xs,
-      AppSpacing.xs,
+      AppSpacing.xxs,
+      AppSpacing.xxs,
+      AppSpacing.xxs,
     ),
     child: Row(
       children: [
-        Icon(Icons.palette_outlined, color: context.themePrimary, size: 20),
-        const SizedBox(width: AppSpacing.sm),
+        Icon(Icons.palette_outlined, color: context.themePrimary, size: 18),
+        const SizedBox(width: AppSpacing.xxs),
         Expanded(
           child: Text(
-            context.l10n.text('Text color'),
+            title,
             style: Theme.of(
               context,
             ).textTheme.titleSmall?.copyWith(fontWeight: FontWeight.w700),
@@ -324,100 +425,43 @@ class DesignerColorPickerPanel extends StatelessWidget {
         IconButton(
           tooltip: context.l10n.text('Cancel'),
           visualDensity: VisualDensity.compact,
+          constraints: const BoxConstraints.tightFor(width: 36, height: 36),
+          padding: EdgeInsets.zero,
           onPressed: onCancel,
-          icon: const Icon(Icons.close, size: 20),
+          icon: const Icon(Icons.close, size: 18),
         ),
       ],
     ),
   );
 
-  Widget _automaticChoice(BuildContext context) {
-    final detail = automaticUsesFallback
-        ? 'No recent colors yet — keeps current color'
-        : 'Uses most recent color';
-    final selected = draftHex == automaticHex;
-    return Semantics(
-      button: true,
-      selected: selected,
-      label:
-          '${context.l10n.text('Automatic')}. '
-          '${context.l10n.text(detail)}. $automaticHex',
-      child: Material(
-        color: Colors.transparent,
-        borderRadius: BorderRadius.circular(AppRadius.input),
-        child: InkWell(
-          key: const ValueKey('designer-color-automatic'),
-          borderRadius: BorderRadius.circular(AppRadius.input),
-          onTap: onAutomatic,
-          child: Container(
-            padding: const EdgeInsets.all(AppSpacing.sm),
-            decoration: BoxDecoration(
-              border: Border.all(
-                color: selected ? context.themePrimary : context.themeBorder,
-                width: selected ? 2 : 1,
-              ),
-              borderRadius: BorderRadius.circular(AppRadius.input),
-            ),
-            child: Row(
-              children: [
-                IgnorePointer(
-                  child: ExcludeSemantics(
-                    child: _colorSwatch(
-                      context,
-                      automaticHex,
-                      size: 34,
-                      selected: selected,
-                      onTap: onAutomatic,
-                    ),
-                  ),
-                ),
-                const SizedBox(width: AppSpacing.sm),
-                Expanded(
-                  child: Column(
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    children: [
-                      Text(
-                        context.l10n.text('Automatic'),
-                        style: Theme.of(context).textTheme.labelLarge,
-                      ),
-                      Text(
-                        '${context.l10n.text(detail)} · $automaticHex',
-                        style: Theme.of(context).textTheme.bodySmall?.copyWith(
-                          color: context.themeMutedText,
-                        ),
-                      ),
-                    ],
-                  ),
-                ),
-                Icon(Icons.history, color: context.themeMutedText, size: 18),
-              ],
-            ),
-          ),
-        ),
-      ),
-    );
-  }
-
   Widget _buildActions(BuildContext context) => Padding(
     padding: const EdgeInsets.fromLTRB(
-      AppSpacing.md,
+      AppSpacing.sm,
+      AppSpacing.xxs,
+      AppSpacing.sm,
       AppSpacing.xs,
-      AppSpacing.md,
-      AppSpacing.md,
     ),
     child: Row(
       children: [
         Expanded(
           child: OutlinedButton(
             key: const ValueKey('designer-color-cancel'),
+            style: OutlinedButton.styleFrom(
+              minimumSize: const Size(0, 38),
+              visualDensity: VisualDensity.compact,
+            ),
             onPressed: onCancel,
             child: Text(context.l10n.text('Cancel')),
           ),
         ),
-        const SizedBox(width: AppSpacing.sm),
+        const SizedBox(width: AppSpacing.xs),
         Expanded(
           child: FilledButton(
             key: const ValueKey('designer-color-apply'),
+            style: FilledButton.styleFrom(
+              minimumSize: const Size(0, 38),
+              visualDensity: VisualDensity.compact,
+            ),
             onPressed: canApply ? onApply : null,
             child: Text(context.l10n.text('Apply')),
           ),
@@ -430,8 +474,47 @@ class DesignerColorPickerPanel extends StatelessWidget {
     context.l10n.text(value),
     style: Theme.of(
       context,
-    ).textTheme.labelLarge?.copyWith(fontWeight: FontWeight.w700),
+    ).textTheme.labelMedium?.copyWith(fontWeight: FontWeight.w700),
   );
+
+  Widget _transparentSwatch(BuildContext context, {required Key key}) =>
+      Semantics(
+        button: true,
+        selected: isTransparent,
+        label: context.l10n.text('Transparent'),
+        child: Tooltip(
+          message: context.l10n.text('Transparent'),
+          child: InkWell(
+            key: key,
+            onTap: onSelectTransparent ?? onClearColor,
+            customBorder: const CircleBorder(),
+            child: SizedBox.square(
+              dimension: _colorSwatchHitTarget,
+              child: Center(
+                child: Container(
+                  width: 28,
+                  height: 28,
+                  decoration: BoxDecoration(
+                    shape: BoxShape.circle,
+                    border: Border.all(
+                      color: isTransparent
+                          ? context.themePrimary
+                          : context.themeBorder,
+                      width: isTransparent ? 2 : 1,
+                    ),
+                    color: context.themeSurface,
+                  ),
+                  child: Icon(
+                    Icons.format_color_reset_outlined,
+                    size: 16,
+                    color: context.themeMutedText,
+                  ),
+                ),
+              ),
+            ),
+          ),
+        ),
+      );
 
   Widget _colorSwatch(
     BuildContext context,
@@ -452,12 +535,12 @@ class DesignerColorPickerPanel extends StatelessWidget {
           customBorder: const CircleBorder(),
           focusColor: context.themePrimary.withValues(alpha: .16),
           child: SizedBox.square(
-            dimension: 44,
+            dimension: _colorSwatchHitTarget,
             child: Center(
               child: Container(
                 width: size,
                 height: size,
-                padding: const EdgeInsets.all(2),
+                padding: const EdgeInsets.all(AppSpacing.xxs / 2),
                 decoration: BoxDecoration(
                   shape: BoxShape.circle,
                   border: Border.all(

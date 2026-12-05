@@ -227,9 +227,9 @@ class _CertificateDesignerScreenState extends State<CertificateDesignerScreen>
           ? List<int>.from(storedBytes)
           : await readTemplateBytes(path);
       if (bytes == null || bytes.isEmpty) continue;
-      (loadersByFamily[family] ??= FontLoader(family)).addFont(
-        Future.value(ByteData.sublistView(Uint8List.fromList(bytes))),
-      );
+      (loadersByFamily[family] ??= FontLoader(
+        family,
+      )).addFont(Future.value(ByteData.sublistView(Uint8List.fromList(bytes))));
     }
     for (final entry in loadersByFamily.entries) {
       try {

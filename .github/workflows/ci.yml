@@ -51,7 +51,8 @@ jobs:
       - run: flutter analyze
       # pdf enables its Arabic/OpenType shaping path through this compile-time
       # flag. It preserves source Unicode and does not alter field geometry.
-      - run: flutter test --dart-define=use_arabic=true
+      - name: Run Flutter tests with per-test timeout
+        run: flutter test --dart-define=use_arabic=true --timeout 60s --reporter expanded
 
   desktop-build:
     name: Build Linux desktop app

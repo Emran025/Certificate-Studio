@@ -981,6 +981,7 @@ class _ColorInputState extends State<_ColorInput> {
     final entry = _pickerEntry;
     _pickerEntry = null;
     _pickerOpen = false;
+    FocusManager.instance.primaryFocus?.unfocus();
     entry?.remove();
     entry?.dispose();
   }

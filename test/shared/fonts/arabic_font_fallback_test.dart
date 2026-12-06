@@ -13,7 +13,12 @@ void main() {
 
     expect(source, isNot(contains('ArabicReshaper.instance.reshape')));
     expect(source, contains('static String _pdfText(String value) => value;'));
-    expect(source, contains('fontFallback: [\n        defaultFont,'));
+    expect(
+      source,
+      contains(
+        'fontFallback: [\n        if (isBold) defaultBoldFont,\n        defaultFont,',
+      ),
+    );
     expect(source, contains('static bool _containsRtl(String value)'));
     expect(source, contains(r'\u0590-\u05FF'));
     expect(source, contains('on Object {'));
@@ -28,7 +33,8 @@ void main() {
       'lib/features/certificates/presentation/screens/certificate_designer_screen.dart',
       'lib/features/certificates/presentation/screens/certificate_designer_screen/02_certificatedesignerscreenstate.dart',
     ].map(readSource).join('\n');
-    expect(designer, contains('FontLoader(family)'));
+    expect(designer, contains('FontLoader('));
+    expect(designer, contains('loadersByFamily[family]'));
     expect(designer, contains("row['font_bytes']"));
 
     final schema = readSource('lib/core/database/database_tables.dart');

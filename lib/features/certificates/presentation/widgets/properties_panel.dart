@@ -772,6 +772,7 @@ class _ColorInputState extends State<_ColorInput> with WidgetsBindingObserver {
   final _store = RecentDesignerColorStore();
   final _anchorKey = GlobalKey();
   final _pickerFocusNode = FocusNode();
+  FocusNode? _focusBeforePicker;
   late final TextEditingController _hexController;
   List<String> _recentColors = const [];
   List<String> _savedRecentColors = const [];
@@ -822,7 +823,7 @@ class _ColorInputState extends State<_ColorInput> with WidgetsBindingObserver {
   @override
   void dispose() {
     WidgetsBinding.instance.removeObserver(this);
-    _removePickerEntry();
+    _removePickerEntry(restoreFocus: false);
     _pickerFocusNode.dispose();
     _hexController.dispose();
     super.dispose();
@@ -892,6 +893,7 @@ class _ColorInputState extends State<_ColorInput> with WidgetsBindingObserver {
       _hexError = null;
       _replaceHexText(_draftHex);
     }
+    _focusBeforePicker = FocusManager.instance.primaryFocus;
     _pickerOpen = true;
     _pickerEntry = OverlayEntry(
       builder: (overlayContext) {
@@ -987,14 +989,21 @@ class _ColorInputState extends State<_ColorInput> with WidgetsBindingObserver {
 
   void _refreshPickerEntry() => _pickerEntry?.markNeedsBuild();
 
-  void _removePickerEntry() {
+  void _removePickerEntry({bool restoreFocus = true}) {
     final entry = _pickerEntry;
+    final focusToRestore = _focusBeforePicker;
     _pickerEntry = null;
+    _focusBeforePicker = null;
     _pickerOpen = false;
-    FocusManager.instance.primaryFocus?.unfocus();
     _pickerFocusNode.unfocus();
     entry?.remove();
     entry?.dispose();
+    if (restoreFocus &&
+        focusToRestore != null &&
+        focusToRestore.context != null &&
+        focusToRestore.canRequestFocus) {
+      focusToRestore.requestFocus();
+    }
   }
 
   void _cancelPicker() {

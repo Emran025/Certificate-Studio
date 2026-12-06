@@ -26,8 +26,7 @@ void main() {
 
     final devicePixelRatio = tester.view.devicePixelRatio;
     final keyboardTop =
-        surfaceSize.height -
-        tester.view.viewInsets.bottom / devicePixelRatio;
+        surfaceSize.height - tester.view.viewInsets.bottom / devicePixelRatio;
     expect(
       tester
           .getRect(find.byKey(const ValueKey('designer-color-picker')))

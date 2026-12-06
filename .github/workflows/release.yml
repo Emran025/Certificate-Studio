@@ -75,7 +75,8 @@ jobs:
           fi
       - run: flutter analyze
       # Keep the same Unicode/OpenType shaping path used by the released app.
-      - run: flutter test --dart-define=use_arabic=true
+      - name: Run Flutter tests with per-test timeout
+        run: flutter test --dart-define=use_arabic=true --timeout 60s --reporter expanded
 
       - if: matrix.target == 'linux'
         name: Install Linux desktop dependencies

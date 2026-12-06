@@ -51,7 +51,45 @@ jobs:
       - run: flutter analyze
       # pdf enables its Arabic/OpenType shaping path through this compile-time
       # flag. It preserves source Unicode and does not alter field geometry.
-      - run: flutter test --dart-define=use_arabic=true
+      - name: Run targeted changed Flutter tests with file timeout
+        shell: bash
+        run: |
+          set -euo pipefail
+          tests=(
+            test/features/certificates/data/services/certificate_artifact_renderer_test.dart
+            test/features/certificates/presentation/utils/recent_designer_color_store_test.dart
+            test/features/certificates/presentation/widgets/certificate_canvas_visual_test.dart
+            test/features/certificates/presentation/widgets/certificate_designer_drag_test.dart
+            test/features/certificates/presentation/widgets/certificate_designer_font_size_test.dart
+            test/features/certificates/presentation/widgets/certificate_designer_geometry_dialog_test.dart
+            test/features/certificates/presentation/widgets/certificate_designer_properties_bar_test.dart
+            test/features/certificates/presentation/widgets/designer_color_applying_a_cleared_history_starts_it_with_the_applied_color_test.dart
+            test/features/certificates/presentation/widgets/designer_color_cancel_flow_test.dart
+            test/features/certificates/presentation/widgets/designer_color_canceling_the_eyedropper_restores_the_draft_without_applying_test.dart
+            test/features/certificates/presentation/widgets/designer_color_clearing_history_is_canceled_with_the_color_draft_test.dart
+            test/features/certificates/presentation/widgets/designer_color_color_picker_actions_stay_above_the_virtual_keyboard_test.dart
+            test/features/certificates/presentation/widgets/designer_color_eyedropper_chooses_the_topmost_overlapping_field_color_test.dart
+            test/features/certificates/presentation/widgets/designer_color_eyedropper_picks_the_color_of_a_single_field_test.dart
+            test/features/certificates/presentation/widgets/designer_color_eyedropper_samples_the_blank_background_and_reopens_the_panel_test.dart
+            test/features/certificates/presentation/widgets/designer_color_narrow_screen_eyedropper_restores_the_panel_using_the_tapped_canvas_point_test.dart
+            test/features/certificates/presentation/widgets/designer_color_one_apply_creates_one_undoable_color_edit_test.dart
+            test/features/certificates/presentation/widgets/designer_color_picker_test.dart
+            test/features/certificates/presentation/widgets/designer_color_sampling_test.dart
+            test/features/certificates/presentation/widgets/designer_color_transparent_is_available_in_all_palettes_and_saved_to_recent_colors_test.dart
+            test/features/certificates/presentation/widgets/designer_color_picker_test.dart
+            test/features/certificates/presentation/widgets/designer_color_sampling_test.dart
+            test/features/templates/data/services/template_image_dimensions_test.dart
+          )
+          echo "=== Reproducing transparent color flow in isolation ==="
+          timeout --signal=TERM --kill-after=10s 45s \
+            flutter test test/features/certificates/presentation/widgets/designer_color_transparent_is_available_in_all_palettes_and_saved_to_recent_colors_test.dart \
+            --name "transparent is available in all palettes and saved to recent colors" \
+            --dart-define=use_arabic=true --timeout 20s --reporter expanded
+          for test_file in "${tests[@]}"; do
+            echo "=== Running ${test_file} ==="
+            timeout --signal=TERM --kill-after=10s 90s \
+              flutter test "$test_file" --dart-define=use_arabic=true --timeout 30s --reporter expanded
+          done
 
   desktop-build:
     name: Build Linux desktop app

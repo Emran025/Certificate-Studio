@@ -771,6 +771,7 @@ class _ColorInput extends StatefulWidget {
 class _ColorInputState extends State<_ColorInput> {
   final _store = RecentDesignerColorStore();
   final _anchorKey = GlobalKey();
+  final _pickerFocusNode = FocusNode();
   late final TextEditingController _hexController;
   List<String> _recentColors = const [];
   List<String> _savedRecentColors = const [];
@@ -799,11 +800,7 @@ class _ColorInputState extends State<_ColorInput> {
   void didChangeDependencies() {
     super.didChangeDependencies();
     MediaQuery.of(context);
-    if (_pickerOpen) {
-      WidgetsBinding.instance.addPostFrameCallback((_) {
-        if (mounted) _refreshPickerEntry();
-      });
-    }
+    if (_pickerOpen) _refreshPickerEntry();
   }
 
   @override
@@ -812,7 +809,6 @@ class _ColorInputState extends State<_ColorInput> {
     if (oldWidget.value != widget.value && !_pickerOpen) {
       _draftHex = _currentHex;
       _draftIsTransparent = widget.value == null;
-      _replaceHexText(_draftHex);
       _hexError = null;
     }
   }
@@ -820,6 +816,7 @@ class _ColorInputState extends State<_ColorInput> {
   @override
   void dispose() {
     _removePickerEntry();
+    _pickerFocusNode.dispose();
     _hexController.dispose();
     super.dispose();
   }
@@ -891,7 +888,7 @@ class _ColorInputState extends State<_ColorInput> {
     _pickerOpen = true;
     _pickerEntry = OverlayEntry(
       builder: (overlayContext) {
-        final media = MediaQuery.of(overlayContext);
+        final media = MediaQuery.of(context);
         final screen = overlayObject.size;
         final viewport = Size(
           screen.width,
@@ -921,6 +918,7 @@ class _ColorInputState extends State<_ColorInput> {
         );
 
         return Focus(
+          focusNode: _pickerFocusNode,
           autofocus: true,
           onKeyEvent: (_, event) {
             if (event is KeyDownEvent &&
@@ -982,6 +980,8 @@ class _ColorInputState extends State<_ColorInput> {
     final entry = _pickerEntry;
     _pickerEntry = null;
     _pickerOpen = false;
+    FocusManager.instance.primaryFocus?.unfocus();
+    _pickerFocusNode.unfocus();
     entry?.remove();
     entry?.dispose();
   }
@@ -1003,11 +1003,14 @@ class _ColorInputState extends State<_ColorInput> {
   }
 
   void _selectTransparent() {
-    setState(() {
-      _draftIsTransparent = true;
-      _hexError = null;
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (!mounted || !_pickerOpen) return;
+      setState(() {
+        _draftIsTransparent = true;
+        _hexError = null;
+      });
+      _pickerEntry?.markNeedsBuild();
     });
-    _refreshPickerEntry();
   }
 
   void _clearRecentColors() {

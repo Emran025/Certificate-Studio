@@ -23,7 +23,10 @@ void main() {
     tester.view.viewInsets = const FakeViewPadding(bottom: 420);
     await tester.pumpAndSettle();
 
-    final keyboardTop = 900.0 - 420;
+    final devicePixelRatio = tester.view.devicePixelRatio;
+    final keyboardTop =
+        tester.view.physicalSize.height / devicePixelRatio -
+        tester.view.viewInsets.bottom / devicePixelRatio;
     expect(
       tester
           .getRect(find.byKey(const ValueKey('designer-color-picker')))

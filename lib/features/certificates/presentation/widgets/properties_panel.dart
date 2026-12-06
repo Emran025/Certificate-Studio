@@ -888,7 +888,10 @@ class _ColorInputState extends State<_ColorInput> {
     _pickerOpen = true;
     _pickerEntry = OverlayEntry(
       builder: (overlayContext) {
-        final media = MediaQuery.of(context);
+        // The field is below Scaffold, whose body MediaQuery may already have
+        // consumed the keyboard inset after resizing. The root overlay retains
+        // the full viewInsets needed to position this floating picker correctly.
+        final media = MediaQuery.of(overlayContext);
         final screen = overlayObject.size;
         final viewport = Size(
           screen.width,

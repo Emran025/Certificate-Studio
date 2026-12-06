@@ -768,7 +768,7 @@ class _ColorInput extends StatefulWidget {
   State<_ColorInput> createState() => _ColorInputState();
 }
 
-class _ColorInputState extends State<_ColorInput> {
+class _ColorInputState extends State<_ColorInput> with WidgetsBindingObserver {
   final _store = RecentDesignerColorStore();
   final _anchorKey = GlobalKey();
   final _pickerFocusNode = FocusNode();
@@ -790,6 +790,7 @@ class _ColorInputState extends State<_ColorInput> {
   @override
   void initState() {
     super.initState();
+    WidgetsBinding.instance.addObserver(this);
     _draftHex = _currentHex;
     _draftIsTransparent = widget.value == null;
     _hexController = TextEditingController(text: _draftHex);
@@ -800,6 +801,11 @@ class _ColorInputState extends State<_ColorInput> {
   void didChangeDependencies() {
     super.didChangeDependencies();
     MediaQuery.of(context);
+    if (_pickerOpen) _refreshPickerEntry();
+  }
+
+  @override
+  void didChangeMetrics() {
     if (_pickerOpen) _refreshPickerEntry();
   }
 
@@ -815,6 +821,7 @@ class _ColorInputState extends State<_ColorInput> {
 
   @override
   void dispose() {
+    WidgetsBinding.instance.removeObserver(this);
     _removePickerEntry();
     _pickerFocusNode.dispose();
     _hexController.dispose();

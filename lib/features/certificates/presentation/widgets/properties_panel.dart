@@ -888,14 +888,15 @@ class _ColorInputState extends State<_ColorInput> {
     _pickerOpen = true;
     _pickerEntry = OverlayEntry(
       builder: (overlayContext) {
-        // The field is below Scaffold, whose body MediaQuery may already have
-        // consumed the keyboard inset after resizing. The root overlay retains
-        // the full viewInsets needed to position this floating picker correctly.
-        final media = MediaQuery.of(overlayContext);
+        // Ancestor MediaQueries may remove viewInsets after Scaffold resizes
+        // its body, even though this floating overlay still spans the full view.
+        // Read the raw FlutterView metrics so keyboard geometry is not lost.
+        final view = View.of(overlayContext);
+        final viewInsets = MediaQueryData.fromView(view).viewInsets;
         final screen = overlayObject.size;
         final viewport = Size(
           screen.width,
-          math.max(1.0, screen.height - media.viewInsets.bottom),
+          math.max(1.0, screen.height - viewInsets.bottom),
         );
         final anchor =
             anchorObject.localToGlobal(Offset.zero, ancestor: overlayObject) &

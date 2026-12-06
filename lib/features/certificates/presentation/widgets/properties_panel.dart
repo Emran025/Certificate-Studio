@@ -806,7 +806,6 @@ class _ColorInputState extends State<_ColorInput> with WidgetsBindingObserver {
 
   @override
   void didChangeMetrics() {
-    debugPrint('color-picker metrics changed; open=$_pickerOpen');
     if (_pickerOpen) _refreshPickerEntry();
   }
 
@@ -902,9 +901,6 @@ class _ColorInputState extends State<_ColorInput> with WidgetsBindingObserver {
         final view = View.of(overlayContext);
         final viewInsets = MediaQueryData.fromView(view).viewInsets;
         final screen = overlayObject.size;
-        debugPrint(
-          'color-picker geometry screen=$screen insets=$viewInsets view=${view.physicalSize} dpr=${view.devicePixelRatio}',
-        );
         final viewport = Size(
           screen.width,
           math.max(1.0, screen.height - viewInsets.bottom),

@@ -17,7 +17,8 @@ void main() {
     tester,
   ) async {
     SharedPreferences.setMockInitialValues({});
-    await _pumpDesigner(tester);
+    const surfaceSize = Size(800, 900);
+    await _pumpDesigner(tester, surfaceSize: surfaceSize);
     await _openColorPicker(tester);
 
     tester.view.viewInsets = const FakeViewPadding(bottom: 420);
@@ -25,7 +26,7 @@ void main() {
 
     final devicePixelRatio = tester.view.devicePixelRatio;
     final keyboardTop =
-        tester.view.physicalSize.height / devicePixelRatio -
+        surfaceSize.height -
         tester.view.viewInsets.bottom / devicePixelRatio;
     expect(
       tester

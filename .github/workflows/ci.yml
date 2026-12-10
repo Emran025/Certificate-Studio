@@ -106,7 +106,7 @@ jobs:
           New-Item -ItemType Directory -Path $appData -Force | Out-Null
           $databaseSentinel = Join-Path $appData 'certificate_studio.sqlcipher.db'
           $keySentinel = Join-Path $appData 'flutter_secure_storage.dat'
-          $preferencesFile = Join-Path $appData 'shared_preferences.json'
+          $artifactsDirectory = Join-Path $appData 'certificate_artifacts'
           Set-Content -Path $databaseSentinel -Value 'preserve-database' -NoNewline
           Set-Content -Path $keySentinel -Value 'preserve-key' -NoNewline
 
@@ -123,19 +123,36 @@ jobs:
           }
 
           function Assert-UserDataPreserved {
-            param([switch] $ExpectArtifacts, [string] $ExpectedPreferencesHash)
+            param([switch] $ExpectArtifacts, [string] $ExpectedArtifactsHash)
             foreach ($path in @($databaseSentinel, $keySentinel)) {
               if (-not (Test-Path $path)) { throw "User data was removed: $path" }
             }
-            if ($ExpectArtifacts -and -not (Test-Path $preferencesFile)) {
-              throw "Generated certificate artifacts were removed: $preferencesFile"
+            if ($ExpectArtifacts) {
+              $artifactFiles = @(Get-ChildItem -Path $artifactsDirectory -File -ErrorAction SilentlyContinue)
+              if ($artifactFiles.Count -eq 0) {
+                throw "Generated certificate artifacts were removed: $artifactsDirectory"
+              }
             }
-            if ($ExpectedPreferencesHash) {
-              $actualHash = (Get-FileHash -Path $preferencesFile -Algorithm SHA256).Hash
-              if ($actualHash -ne $ExpectedPreferencesHash) {
+            if ($ExpectedArtifactsHash) {
+              $actualHash = Get-ArtifactHash
+              if ($actualHash -ne $ExpectedArtifactsHash) {
                 throw 'The installer changed generated certificate artifacts in AppData.'
               }
             }
+          }
+
+          function Get-ArtifactHash {
+            $entries = @(
+              Get-ChildItem -Path $artifactsDirectory -File |
+                Sort-Object FullName |
+                ForEach-Object {
+                  "$($_.Name);$((Get-FileHash -Path $_.FullName -Algorithm SHA256).Hash)"
+                }
+            )
+            $bytes = [System.Text.Encoding]::UTF8.GetBytes($entries -join "`n")
+            return [Convert]::ToHexString(
+              [System.Security.Cryptography.SHA256]::HashData($bytes)
+            )
           }
 
           function Run-GenerationSmoke([int] $iteration) {
@@ -162,16 +179,16 @@ jobs:
           Assert-UserDataPreserved
           Run-GenerationSmoke 1
           Assert-UserDataPreserved -ExpectArtifacts
-          $firstPreferencesHash = (Get-FileHash -Path $preferencesFile -Algorithm SHA256).Hash
+          $firstArtifactsHash = Get-ArtifactHash
           $firstUninstall = Start-Process -FilePath $uninstaller -ArgumentList '/VERYSILENT /SUPPRESSMSGBOXES /NORESTART' -PassThru -Wait
           if ($firstUninstall.ExitCode -ne 0) { throw "Uninstall failed: $($firstUninstall.ExitCode)" }
-          Assert-UserDataPreserved -ExpectArtifacts -ExpectedPreferencesHash $firstPreferencesHash
+          Assert-UserDataPreserved -ExpectArtifacts -ExpectedArtifactsHash $firstArtifactsHash
 
           Install-SmokeApp
-          Assert-UserDataPreserved -ExpectArtifacts -ExpectedPreferencesHash $firstPreferencesHash
+          Assert-UserDataPreserved -ExpectArtifacts -ExpectedArtifactsHash $firstArtifactsHash
           Run-GenerationSmoke 2
           Assert-UserDataPreserved -ExpectArtifacts
-          $secondPreferencesHash = (Get-FileHash -Path $preferencesFile -Algorithm SHA256).Hash
+          $secondArtifactsHash = Get-ArtifactHash
           $secondUninstall = Start-Process -FilePath $uninstaller -ArgumentList '/VERYSILENT /SUPPRESSMSGBOXES /NORESTART' -PassThru -Wait
           if ($secondUninstall.ExitCode -ne 0) { throw "Second uninstall failed: $($secondUninstall.ExitCode)" }
-          Assert-UserDataPreserved -ExpectArtifacts -ExpectedPreferencesHash $secondPreferencesHash
+          Assert-UserDataPreserved -ExpectArtifacts -ExpectedArtifactsHash $secondArtifactsHash

@@ -21,7 +21,7 @@ import '../../../templates/data/services/template_image_dimensions.dart';
 import '../../../templates/presentation/template_file_support.dart';
 import '../../data/services/template_bytes.dart';
 import '../../domain/utils/certificate_field_layer_order.dart';
-// import '../../domain/utils/certificate_text_case.dart';
+import '../../domain/utils/certificate_font_size.dart';
 import '../utils/designer_color_sampling.dart';
 import '../utils/recent_designer_color_store.dart';
 import '../widgets/certificate_canvas_visual.dart';

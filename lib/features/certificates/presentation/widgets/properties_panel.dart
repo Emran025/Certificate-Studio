@@ -1,6 +1,6 @@
 part of '../screens/certificate_designer_screen.dart';
 
-const _minimumDesignerFontSize = 8.0;
+const _minimumDesignerCanvasFontSize = 8.0;
 const _maximumDesignerFontSize = 512.0;
 
 class _PropertiesPanel extends StatelessWidget {
@@ -14,6 +14,7 @@ class _PropertiesPanel extends StatelessWidget {
     required this.onNudge,
     required this.canvasWidth,
     required this.canvasHeight,
+    required this.canvasDpi,
     required this.nudgeStep,
     required this.onPickCanvasColor,
     required this.onFontSizeEditingChanged,
@@ -30,12 +31,16 @@ class _PropertiesPanel extends StatelessWidget {
   final ValueChanged<Offset> onNudge;
   final double canvasWidth;
   final double canvasHeight;
+  final double canvasDpi;
   final double nudgeStep;
   final Future<String?> Function() onPickCanvasColor;
   final ValueChanged<bool> onFontSizeEditingChanged;
   final bool hidden;
   final bool bottomBarMode;
   final VoidCallback onDismiss;
+
+  double get _minimumDesignerFontSize =>
+      certificateCanvasUnitsToPoints(_minimumDesignerCanvasFontSize, canvasDpi);
 
   Widget _buildDismissButton(BuildContext context) => IconButton(
     key: const ValueKey('designer-properties-panel-toggle'),
@@ -86,11 +91,16 @@ class _PropertiesPanel extends StatelessWidget {
   }
 
   void _changeFontSize(_DesignerField selected, double delta) {
-    final next = (selected.fontSize + delta)
-        .clamp(_minimumDesignerFontSize, _maximumDesignerFontSize)
-        .toDouble();
-    if (next != selected.fontSize) {
-      onChanged(selected.copyWith(fontSize: next));
+    final nextPoints =
+        (certificateCanvasUnitsToPoints(selected.fontSize, canvasDpi) + delta)
+            .clamp(_minimumDesignerFontSize, _maximumDesignerFontSize)
+            .toDouble();
+    final nextCanvasUnits = certificatePointsToCanvasUnits(
+      nextPoints,
+      canvasDpi,
+    );
+    if (nextCanvasUnits != selected.fontSize) {
+      onChanged(selected.copyWith(fontSize: nextCanvasUnits));
     }
   }
 
@@ -326,18 +336,23 @@ class _PropertiesPanel extends StatelessWidget {
   }) {
     final l10n = context.l10n;
     final input = Tooltip(
-      message: l10n.text('Font size'),
+      message: l10n.text('Font size (pt)'),
       child: _NumberInput(
         key: ValueKey('${selected.id}-font-size'),
         label: null,
         prefixIcon: const Icon(Icons.format_size_rounded),
+        suffixText: 'pt',
         isDense: true,
-        value: selected.fontSize,
+        value: certificateCanvasUnitsToPoints(selected.fontSize, canvasDpi),
         minValue: _minimumDesignerFontSize,
         maxValue: _maximumDesignerFontSize,
         updateOnValidInput: true,
         onEditingChanged: onFontSizeEditingChanged,
-        onChanged: (value) => onChanged(selected.copyWith(fontSize: value)),
+        onChanged: (value) => onChanged(
+          selected.copyWith(
+            fontSize: certificatePointsToCanvasUnits(value, canvasDpi),
+          ),
+        ),
       ),
     );
     return Row(
@@ -351,7 +366,9 @@ class _PropertiesPanel extends StatelessWidget {
           key: const ValueKey('designer-font-size-decrease'),
           tooltip: l10n.text('Decrease font size'),
           visualDensity: VisualDensity.compact,
-          onPressed: selected.fontSize <= _minimumDesignerFontSize
+          onPressed:
+              certificateCanvasUnitsToPoints(selected.fontSize, canvasDpi) <=
+                  _minimumDesignerFontSize
               ? null
               : () => _changeFontSize(selected, -1),
           icon: const Icon(Icons.text_decrease),
@@ -360,7 +377,9 @@ class _PropertiesPanel extends StatelessWidget {
           key: const ValueKey('designer-font-size-increase'),
           tooltip: l10n.text('Increase font size'),
           visualDensity: VisualDensity.compact,
-          onPressed: selected.fontSize >= _maximumDesignerFontSize
+          onPressed:
+              certificateCanvasUnitsToPoints(selected.fontSize, canvasDpi) >=
+                  _maximumDesignerFontSize
               ? null
               : () => _changeFontSize(selected, 1),
           icon: const Icon(Icons.text_increase),
@@ -1145,6 +1164,7 @@ class _NumberInput extends StatefulWidget {
     required this.value,
     required this.onChanged,
     this.prefixIcon,
+    this.suffixText,
     this.isDense = false,
     this.minValue,
     this.maxValue,
@@ -1155,6 +1175,7 @@ class _NumberInput extends StatefulWidget {
   final double value;
   final ValueChanged<double> onChanged;
   final Widget? prefixIcon;
+  final String? suffixText;
   final bool isDense;
   final double? minValue;
   final double? maxValue;
@@ -1251,6 +1272,7 @@ class _NumberInputState extends State<_NumberInput> {
     decoration: InputDecoration(
       labelText: widget.label,
       prefixIcon: widget.prefixIcon,
+      suffixText: widget.suffixText,
       prefixIconConstraints: widget.prefixIcon == null
           ? null
           : const BoxConstraints(minWidth: 36, minHeight: 40),

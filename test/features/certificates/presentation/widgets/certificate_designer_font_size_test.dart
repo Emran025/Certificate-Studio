@@ -2,12 +2,20 @@ import 'dart:convert';
 
 import 'package:certificate_studio/core/database/app_database.dart';
 import 'package:certificate_studio/core/database/database_tables.dart';
+import 'package:certificate_studio/features/certificates/domain/utils/certificate_font_size.dart';
 import 'package:certificate_studio/features/certificates/presentation/screens/certificate_designer_screen.dart';
 import 'package:certificate_studio/features/certificates/presentation/widgets/certificate_canvas_visual.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 
 void main() {
+  test('converts points using template DPI', () {
+    expect(certificatePointsToCanvasUnits(66, 96), closeTo(88, 1e-9));
+    expect(certificatePointsToCanvasUnits(66, 300), closeTo(275, 1e-9));
+    expect(certificateCanvasUnitsToPoints(88, 96), closeTo(66, 1e-9));
+    expect(certificateCanvasUnitsToPoints(275, 300), closeTo(66, 1e-9));
+  });
+
   testWidgets(
     'updates font size while editing and allows large certificate text',
     (tester) async {
@@ -53,7 +61,7 @@ void main() {
           'x': 200,
           'y': 200,
           'width': 500,
-          'height': 100,
+          'height': 64,
         }),
         'style_json': jsonEncode({
           'kind': 'text',
@@ -90,18 +98,39 @@ void main() {
       await tester.ensureVisible(fontSizeInput);
       await tester.pumpAndSettle();
 
-      await tester.enterText(fontSizeInput, '260');
-      await tester.pump();
-
       final canvasField = find.byWidgetPredicate(
         (widget) => widget is CertificateCanvasField && widget.text == 'Aisha',
       );
       expect(canvasField, findsOneWidget);
-      expect(tester.widget<CertificateCanvasField>(canvasField).fontSize, 260);
+      await tester.enterText(fontSizeInput, '66');
+      await tester.pump();
+      expect(
+        tester.widget<CertificateCanvasField>(canvasField).fontSize,
+        closeTo(88, 1e-9),
+      );
+      final fieldPosition = find
+          .ancestor(of: canvasField, matching: find.byType(Positioned))
+          .first;
+      final heightAt66 = tester.widget<Positioned>(fieldPosition).height!;
+      expect(heightAt66, greaterThan(64));
+
+      await tester.enterText(fontSizeInput, '260');
+      await tester.pump();
+      expect(
+        tester.widget<CertificateCanvasField>(canvasField).fontSize,
+        closeTo(certificatePointsToCanvasUnits(260, 96), 1e-9),
+      );
+      expect(
+        tester.widget<Positioned>(fieldPosition).height,
+        greaterThan(heightAt66),
+      );
 
       await tester.enterText(fontSizeInput, '600');
       await tester.pump();
-      expect(tester.widget<CertificateCanvasField>(canvasField).fontSize, 512);
+      expect(
+        tester.widget<CertificateCanvasField>(canvasField).fontSize,
+        closeTo(certificatePointsToCanvasUnits(512, 96), 1e-9),
+      );
 
       tester.binding.focusManager.primaryFocus?.unfocus();
       await tester.pump();

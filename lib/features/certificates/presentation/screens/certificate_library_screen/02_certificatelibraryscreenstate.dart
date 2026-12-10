@@ -6,6 +6,7 @@ class _CertificateLibraryScreenState extends State<CertificateLibraryScreen> {
   late final CertificateExportServiceContract _exporter;
   String _query = '';
   final Set<String> _selected = {};
+  bool _exporting = false;
 
   @override
   void initState() {
@@ -108,8 +109,9 @@ class _CertificateLibraryScreenState extends State<CertificateLibraryScreen> {
     );
   }
 
-  Future<void> _exportSelected(List<_LibraryCertificate> certificates) async {
-    final chosen = certificates
+  Future<void> _exportSelected() async {
+    if (_exporting) return;
+    final chosen = _certificatesBloc.state.certificates
         .where((item) => _selected.contains(item.id))
         .toList();
     if (chosen.isEmpty) return;
@@ -117,6 +119,7 @@ class _CertificateLibraryScreenState extends State<CertificateLibraryScreen> {
     if (options == null) return;
     String? path;
     Object? error;
+    setState(() => _exporting = true);
     try {
       path = await _exporter.exportZip(
         certificates: [for (final item in chosen) _exportRow(item)],
@@ -133,6 +136,8 @@ class _CertificateLibraryScreenState extends State<CertificateLibraryScreen> {
       );
     } catch (exception) {
       error = exception;
+    } finally {
+      if (mounted) setState(() => _exporting = false);
     }
     if (!mounted) return;
     _showExportResult(
@@ -145,10 +150,12 @@ class _CertificateLibraryScreenState extends State<CertificateLibraryScreen> {
   }
 
   Future<void> _exportAll(List<_LibraryCertificate> certificates) async {
+    if (_exporting) return;
     final options = await _chooseExportOptions(certificates);
     if (options == null) return;
     String? path;
     Object? error;
+    setState(() => _exporting = true);
     try {
       path = await _exporter.exportZip(
         certificates: [for (final item in certificates) _exportRow(item)],
@@ -165,6 +172,8 @@ class _CertificateLibraryScreenState extends State<CertificateLibraryScreen> {
       );
     } catch (exception) {
       error = exception;
+    } finally {
+      if (mounted) setState(() => _exporting = false);
     }
     if (!mounted) return;
     _showExportResult(
@@ -611,6 +620,12 @@ class _CertificateLibraryScreenState extends State<CertificateLibraryScreen> {
                   ),
                   onChanged: (value) => setState(() => _query = value),
                 ),
+                if (_exporting) ...[
+                  const SizedBox(height: AppSpacing.sm),
+                  const LinearProgressIndicator(),
+                  const SizedBox(height: AppSpacing.xs),
+                  Text(context.l10n.text('Preparing certificate archive…')),
+                ],
                 if (_selected.isNotEmpty) ...[
                   const SizedBox(height: AppSpacing.sm),
                   Row(
@@ -618,13 +633,13 @@ class _CertificateLibraryScreenState extends State<CertificateLibraryScreen> {
                       Text(context.l10n.text('${_selected.length} selected')),
                       const SizedBox(width: AppSpacing.md),
                       OutlinedButton.icon(
-                        onPressed: () => _exportSelected(certificates),
+                        onPressed: _exporting ? null : _exportSelected,
                         icon: const Icon(Icons.image_outlined),
                         label: Text(context.l10n.text('Export PNG ZIP')),
                       ),
                       const SizedBox(width: AppSpacing.sm),
                       OutlinedButton.icon(
-                        onPressed: () => _exportSelected(certificates),
+                        onPressed: _exporting ? null : _exportSelected,
                         icon: const Icon(Icons.picture_as_pdf_outlined),
                         label: Text(context.l10n.text('Export PDF ZIP')),
                       ),

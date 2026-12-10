@@ -37,6 +37,7 @@ class _FontsLibraryScreenState extends State<FontsLibraryScreen> {
   }
 
   Future<void> _loadFonts(List<FontAsset> fonts) async {
+    var loadedAny = false;
     for (final font in fonts) {
       if (_loadedFontIds.contains(font.id) || !_loadingFontIds.add(font.id)) {
         continue;
@@ -57,38 +58,71 @@ class _FontsLibraryScreenState extends State<FontsLibraryScreen> {
         )..addFont(Future.value(ByteData.sublistView(Uint8List.fromList(raw))));
         await loader.load();
         _loadedFontIds.add(font.id);
+        loadedAny = true;
       } on Object {
         // A font with invalid bytes remains visible using the platform fallback.
       }
       _loadingFontIds.remove(font.id);
     }
-    if (mounted) setState(() {});
+    if (mounted && loadedAny) setState(() {});
   }
 
-  Future<void> _import() async {
-    final result = await FilePicker.pickFiles(
-      type: FileType.custom,
-      allowedExtensions: ['ttf', 'otf'],
+  Future<void> _import(BuildContext blocContext) async {
+    final messenger = ScaffoldMessenger.maybeOf(blocContext);
+    final invalidFontMessage = blocContext.l10n.text(
+      'Invalid or unsupported font file.',
     );
-    final file = result.isEmpty ? null : result.first;
-    if (file == null) return;
-    final bytes = await file.readAsBytes();
-    if (bytes.isEmpty) return;
-    final name = file.name.replaceFirst(RegExp(r'\.[^.]+$'), '');
-    final format = file.extension?.toLowerCase() ?? 'ttf';
-    if (!mounted) return;
-    context.read<FontsLibraryBloc>().add(
-      FontAdded(
-        FontAsset(
-          id: 'font-${DateTime.now().microsecondsSinceEpoch}',
-          name: name,
-          family: name,
-          filePath: file.path ?? file.name,
-          format: format,
+    final importErrorMessage = blocContext.l10n.text('Unable to import font.');
+    try {
+      final result = await FilePicker.pickFiles(
+        type: FileType.custom,
+        allowedExtensions: ['ttf', 'otf'],
+      );
+      final file = result.isEmpty ? null : result.first;
+      if (file == null) return;
+      final bytes = await file.readAsBytes();
+      final name = file.name.replaceFirst(RegExp(r'\.[^.]+$'), '').trim();
+      if (bytes.isEmpty || name.isEmpty) {
+        _showImportMessage(messenger, invalidFontMessage);
+        return;
+      }
+
+      final id = 'font-${DateTime.now().microsecondsSinceEpoch}';
+      try {
+        final loader = FontLoader(name)
+          ..addFont(
+            Future.value(ByteData.sublistView(Uint8List.fromList(bytes))),
+          );
+        await loader.load();
+      } on Object {
+        _showImportMessage(messenger, invalidFontMessage);
+        return;
+      }
+      if (!mounted || !blocContext.mounted) return;
+      _loadedFontIds.add(id);
+      blocContext.read<FontsLibraryBloc>().add(
+        FontAdded(
+          FontAsset(
+            id: id,
+            name: name,
+            family: name,
+            filePath: file.path ?? file.name,
+            format: file.extension?.toLowerCase() ?? 'ttf',
+          ),
+          bytes,
         ),
-        bytes,
-      ),
-    );
+      );
+    } on Object {
+      if (mounted && blocContext.mounted) {
+        _showImportMessage(messenger, importErrorMessage);
+      }
+    }
+  }
+
+  void _showImportMessage(ScaffoldMessengerState? messenger, String message) {
+    if (messenger?.mounted ?? false) {
+      messenger!.showSnackBar(SnackBar(content: Text(message)));
+    }
   }
 
   @override
@@ -97,7 +131,15 @@ class _FontsLibraryScreenState extends State<FontsLibraryScreen> {
       FontRepositoryImpl(FontDataSourceImpl(widget.database)),
       widget.projectId,
     )..add(const FontsRequested()),
-    child: BlocBuilder<FontsLibraryBloc, FontsLibraryState>(
+    child: BlocConsumer<FontsLibraryBloc, FontsLibraryState>(
+      listener: (context, state) {
+        if (state.status == FontsLibraryStatus.failure) {
+          _showImportMessage(
+            ScaffoldMessenger.maybeOf(context),
+            context.l10n.text('Font library operation failed.'),
+          );
+        }
+      },
       builder: (context, state) {
         if (state.status == FontsLibraryStatus.loaded &&
             state.fonts.isNotEmpty) {
@@ -117,7 +159,7 @@ class _FontsLibraryScreenState extends State<FontsLibraryScreen> {
                     icon: Icons.text_fields_outlined,
                     actions: [
                       FilledButton.icon(
-                        onPressed: _import,
+                        onPressed: () => _import(context),
                         icon: const Icon(Icons.upload_file),
                         label: Text(context.l10n.text('Import font')),
                       ),
@@ -175,7 +217,7 @@ class _FontsLibraryScreenState extends State<FontsLibraryScreen> {
                                               height: AppSpacing.md,
                                             ),
                                             FilledButton.icon(
-                                              onPressed: _import,
+                                              onPressed: () => _import(context),
                                               icon: const Icon(
                                                 Icons.upload_file,
                                               ),

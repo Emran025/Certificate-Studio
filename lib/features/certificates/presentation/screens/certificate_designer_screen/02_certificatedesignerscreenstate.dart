@@ -629,6 +629,15 @@ class _CertificateDesignerScreenState extends State<CertificateDesignerScreen>
 
   void _replaceField(_DesignerField field) {
     field = field.copyWith(fontId: _fontIdsByFamily[field.fontFamily]);
+    if (!field.qr && field.fontSize > 0) {
+      final minimumHeight = field.fontSize + 20;
+      field = field.copyWith(
+        height: math
+            .max(field.height, minimumHeight)
+            .clamp(40, math.max(40, _canvasHeight - field.y))
+            .toDouble(),
+      );
+    }
     _updateFields(
       _fields.map((item) => item.id == field.id ? field : item).toList(),
     );
@@ -837,6 +846,7 @@ class _CertificateDesignerScreenState extends State<CertificateDesignerScreen>
       onNudge: _nudgeSelected,
       canvasWidth: _canvasWidth,
       canvasHeight: _canvasHeight,
+      canvasDpi: _number(_template?['dpi'], 96),
       nudgeStep: _number(
         _decodeMap(_projectSettings['layout'])['nudge_step'],
         1,

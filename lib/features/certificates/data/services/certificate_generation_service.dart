@@ -294,15 +294,15 @@ class CertificateGenerationService
                     template: template,
                   )
                 : capturedBytes;
-            pdfBytes = await CertificateArtifactRenderer.renderPdfFromPng(
-              imageBytes: canvasBytes,
+            // Keep the exact canvas snapshot for both formats, but move PDF
+            // compression and PNG metadata copying off Flutter's UI isolate.
+            final rendered = await _renderCapturedArtifactsInIsolate(
+              canvasBytes: canvasBytes,
               record: signedRecord,
               template: template,
             );
-            pngBytes = CertificateArtifactRenderer.appendEmbeddedRecord(
-              canvasBytes,
-              signedRecord,
-            );
+            pdfBytes = rendered['pdf']!;
+            pngBytes = rendered['png']!;
           } else {
             // The legacy branch remains available to non-UI callers and native
             // tests. The app generation screen always injects the Flutter
@@ -595,6 +595,23 @@ Future<List<int>?> _preparePdfBackgroundInIsolate(
     canvasHeight: canvasHeight,
   ),
 );
+
+Future<Map<String, List<int>>> _renderCapturedArtifactsInIsolate({
+  required List<int> canvasBytes,
+  required Map<String, dynamic> record,
+  required Map<String, Object?> template,
+}) => Isolate.run(() async {
+  final pdfBytes = await CertificateArtifactRenderer.renderPdfFromPng(
+    imageBytes: canvasBytes,
+    record: record,
+    template: template,
+  );
+  final pngBytes = CertificateArtifactRenderer.appendEmbeddedRecord(
+    canvasBytes,
+    record,
+  );
+  return {'pdf': pdfBytes, 'png': pngBytes};
+});
 
 Future<List<int>> _redrawQrOnPngInIsolate({
   required List<int> imageBytes,
